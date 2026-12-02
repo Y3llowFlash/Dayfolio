@@ -1,6 +1,6 @@
 .at-today { color: var(--ink); padding-bottom: 20px; }
 .at-today button { font-family: var(--sans); color: inherit; }
-.at-today button:focus-visible, .at-gauge:focus-visible { outline: 3px solid var(--accent); outline-offset: 3px; }
+.at-today button:focus-visible { outline: 3px solid var(--accent); outline-offset: 3px; }
 .at-today h1, .at-today h2 { font-family: var(--serif); font-weight: 450; line-height: 1.05; letter-spacing: -.042em; margin: 0; }
 .at-date { display:flex; align-items:flex-end; justify-content:space-between; gap:16px; margin:30px 0 19px; }
 .at-kicker { display:block; color:var(--accent); font-size:10px; font-weight:650; letter-spacing:.16em; text-transform:uppercase; margin-bottom:8px; }
@@ -14,8 +14,15 @@
 .at-today .at-head { display:flex; justify-content:space-between; align-items:baseline; gap:10px; }
 .at-today h2 { font-size:clamp(28px,2.6vw,38px); }
 .at-today .state-label { color:var(--muted); font:500 11px/1.3 var(--sans); border:0; background:none; padding:0; white-space:nowrap; }
-.at-gauge { position:relative; color:var(--accent); width:min(100%,420px); aspect-ratio:400/205; margin:1px auto 0; touch-action:none; cursor:pointer; user-select:none; }
+.at-gauge { position:relative; color:var(--accent); width:min(100%,420px); aspect-ratio:400/205; margin:1px auto 0; touch-action:none; cursor:pointer; user-select:none; -webkit-tap-highlight-color:transparent; }
 .at-gauge svg { display:block; width:100%; height:100%; }
+.at-gauge:focus { outline:none; }
+.at-focus-arc { opacity:0; stroke:var(--focus); stroke-width:2px; stroke-linecap:round; vector-effect:non-scaling-stroke; pointer-events:none; }
+.at-gauge:focus-visible:not([data-focus-input="pointer"]) .at-focus-arc,
+.at-gauge:focus[data-focus-input="keyboard"] .at-focus-arc { opacity:1; }
+@media (forced-colors:active) {
+  .at-focus-arc { stroke:Highlight; }
+}
 .at-today .at-mark { position:absolute; transform:translate(-50%,-50%); border:0; background:none; color:var(--muted); font-size:11px; padding:3px 5px; }
 .at-reading { pointer-events:none; position:absolute; inset:39% 0 auto; display:grid; text-align:center; }
 .at-reading .ledger-num { font:450 clamp(34px,4.7vw,63px)/1.04 var(--serif); letter-spacing:-.045em; color:var(--ink); }

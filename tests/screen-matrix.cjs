@@ -154,6 +154,7 @@ async function run() {
         });
       });
       for(const [pair,ratio] of ratios) if(!(ratio>=4.5))issues.push(theme+' low contrast '+pair+' '+ratio.toFixed(2));
+      await testDialFocus();
     }
     await testMotionPreferences();
     await testMobileTaskControls();
@@ -168,6 +169,57 @@ async function run() {
     if (chrome.exitCode === null && !chrome.signalCode) chrome.kill('SIGTERM');
     await closed;
     rmSync(profile,{recursive:true,force:true,maxRetries:4});
+  }
+
+  async function testDialFocus() {
+    await nav('daily');
+    const point = async fraction => evaluate(fraction => {
+      const dial = document.querySelector('#today-energy');
+      dial.scrollIntoView({block:'center',behavior:'instant'});
+      const r = dial.getBoundingClientRect();
+      return {x:r.left+r.width*fraction,y:r.top+r.height*.57};
+    },fraction);
+    const mouse = (type,position) => send('Input.dispatchMouseEvent',{type,...position,button:'left',
+      buttons:type==='mouseReleased'?0:1,clickCount:1});
+    const touch = (type,position) => send('Input.dispatchTouchEvent',{type,
+      touchPoints:position?[{...position,id:1}]:[]});
+    async function key(key,code,modifiers=0) {
+      for(const type of ['keyDown','keyUp']) await send('Input.dispatchKeyEvent',
+        {type,key,code:key,windowsVirtualKeyCode:code,modifiers});
+    }
+    async function check(expectedKeyboard, step) {
+      const result = await evaluate(async () => {
+        const dial = document.querySelector('#today-energy');
+        const arc = dial.querySelector('.at-focus-arc');
+        if(arc) await Promise.allSettled(arc.getAnimations().map(effect=>effect.finished));
+        const css = arc && getComputedStyle(arc);
+        const outline = getComputedStyle(dial);
+        return {focused:document.activeElement===dial,outline:outline.outlineStyle!=='none' && parseFloat(outline.outlineWidth)>0,
+          opacity:css ? Number(css.opacity) : null,drawn:!!css && css.display!=='none' && css.visibility==='visible' &&
+            css.stroke!=='none' && parseFloat(css.strokeWidth)>0 && arc.getBoundingClientRect().width>0};
+      });
+      assert.deepEqual(result,{focused:true,outline:false,opacity:expectedKeyboard?1:0,drawn:true},step);
+    }
+    const left=await point(.22), right=await point(.78);
+    await mouse('mousePressed',left); await mouse('mouseReleased',left);
+    await check(false,'mouse click');
+    await key('Tab',9); await key('Tab',9,8);
+    await check(true,'keyboard Tab re-entry');
+    await mouse('mousePressed',left); await mouse('mouseMoved',right); await mouse('mouseReleased',right);
+    await check(false,'mouse drag on keyboard-focused dial');
+    await key('ArrowLeft',37);
+    await check(true,'keyboard arrow on pointer-focused dial');
+    await send('Emulation.setDeviceMetricsOverride',{width:390,height:844,deviceScaleFactor:1,mobile:true});
+    await send('Emulation.setTouchEmulationEnabled',{enabled:true});
+    const start=await point(.25), end=await point(.76);
+    await touch('touchStart',start); await touch('touchEnd');
+    await check(false,'touch tap on keyboard-focused dial');
+    await key('ArrowRight',39);
+    await check(true,'keyboard arrow after touch');
+    await touch('touchStart',start); await touch('touchMove',end); await touch('touchEnd');
+    await check(false,'touch drag after keyboard input');
+    await send('Emulation.setTouchEmulationEnabled',{enabled:false});
+    await send('Emulation.setDeviceMetricsOverride',{width:1280,height:850,deviceScaleFactor:1,mobile:false});
   }
 
   async function testMotionPreferences() {

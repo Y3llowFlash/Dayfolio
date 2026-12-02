@@ -21,7 +21,7 @@
       }
     }
     return '<div class="at-gauge" id="today-energy" tabindex="0" role="slider" aria-label="Available energy" aria-valuemin="0" aria-valuemax="100">'+
-      '<svg aria-hidden="true" viewBox="0 0 400 205" fill="none"><path d="'+arc(132)+'" stroke="var(--line)" stroke-width="3"/>'+
+      '<svg aria-hidden="true" viewBox="0 0 400 205" fill="none"><path class="at-focus-arc" d="'+arc(122)+'"/><path d="'+arc(132)+'" stroke="var(--line)" stroke-width="3"/>'+
       '<path class="at-progress" d="'+arc(132)+'" pathLength="100" stroke="currentColor" stroke-width="3" stroke-linecap="round"/>'+
       '<g stroke="var(--muted)">'+ticks+'</g><g class="at-needle" stroke="currentColor"><path d="M '+coordinates(165,119)+' L '+coordinates(165,144)+'" stroke-width="2"/>'+
       '<circle cx="'+point(165,132)[0]+'" cy="'+point(165,132)[1]+'" r="5" fill="var(--surface)" stroke-width="2.5"/></g></svg>'+labels+
@@ -303,10 +303,14 @@
       else ui.board.parentElement.focus({preventScroll:true});
     };
     root.querySelector('.at-board-energy input').oninput=e=>preview(Number(e.currentTarget.value));
+    dial.onblur=()=>{delete dial.dataset.focusInput;};
     dial.onkeydown=e=>{
       const n=Number(dial.getAttribute('aria-valuenow'));
       const values={Home:0,End:100,PageUp:n+10,PageDown:n-10,ArrowUp:n+1,ArrowRight:n+1,ArrowDown:n-1,ArrowLeft:n-1};
-      if (Object.hasOwn(values,e.key)) {e.preventDefault();preview(values[e.key]);}
+      if (Object.hasOwn(values,e.key)) {
+        dial.dataset.focusInput='keyboard';
+        e.preventDefault();preview(values[e.key]);
+      }
     };
     let frame=0,pending=null;
     const flush=()=>{frame=0;if(pending!==null){const n=pending;pending=null;preview(n);}};
@@ -317,6 +321,8 @@
     }
     dial.onpointerdown=e=>{
       if (!e.isPrimary || e.button!==0) return;
+      // Explicit focus can retain the browser's keyboard-focus styling after a tap or drag.
+      dial.dataset.focusInput='pointer';
       e.preventDefault();dial.focus({preventScroll:true});
       ui.dragging=e.pointerId;dial.setPointerCapture(e.pointerId);
       preview(select(e));
