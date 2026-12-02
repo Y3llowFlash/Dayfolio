@@ -140,6 +140,7 @@ async function run() {
       });
       for(const [pair,ratio] of ratios) if(!(ratio>=4.5))issues.push(theme+' low contrast '+pair+' '+ratio.toFixed(2));
     }
+    await testMotionPreferences();
     await testMobileTaskControls();
     await testDatesAndPreview();
     await testPartialAndImpossible();
@@ -151,6 +152,34 @@ async function run() {
     if (chrome.exitCode === null && !chrome.signalCode) chrome.kill('SIGTERM');
     await closed;
     rmSync(profile,{recursive:true,force:true,maxRetries:4});
+  }
+
+  async function testMotionPreferences() {
+    for (const reduced of [false, true]) {
+      await send('Emulation.setEmulatedMedia', {features:[
+        {name:'prefers-reduced-motion', value:reduced?'reduce':'no-preference'}
+      ]});
+      await nav('daily');
+      const result = await evaluate(() => {
+        const mark = n => document.querySelector('[data-energy="' + n + '"]').click();
+        mark(2); mark(4); mark(1);
+        const dial = document.querySelector('#today-energy');
+        const needle = dial.querySelector('.at-needle');
+        const capacity = document.querySelector('.at-capacity .ledger-num');
+        document.querySelector('[data-action="date"]').click();
+        const dialog = document.querySelector('dialog');
+        const result = {
+          level:dial.getAttribute('aria-valuenow'),
+          needle:needle.getAnimations().length > 0,
+          capacity:capacity.getAnimations().length > 0,
+          dialog:getComputedStyle(dialog).animationName !== 'none'
+        };
+        dialog.close();
+        return result;
+      });
+      assert.deepEqual(result, {level:'1', needle:!reduced, capacity:!reduced, dialog:!reduced});
+    }
+    await send('Emulation.setEmulatedMedia', {features:[]});
   }
 
   async function testMobileTaskControls() {

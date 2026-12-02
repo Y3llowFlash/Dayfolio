@@ -1,0 +1,17 @@
+.at-needle { transform-origin: 200px 174px; }
+@media (prefers-reduced-motion: no-preference) {
+  body, .mast, .mast-inner, .foot, #popup {
+    transition: background-color 160ms ease-out, border-color 160ms ease-out, color 160ms ease-out;
+  }
+  button, summary {
+    transition: background-color 120ms ease-out, color 120ms ease-out, border-color 120ms ease-out, scale 100ms ease-out;
+  }
+  button:enabled:active, summary:active { scale: .98; }
+  @media (hover: hover) {
+    :is(.at-day,.wa-cell,.wa-date,.at-task-main,.nav-item):hover { background-color: var(--wash, color-mix(in srgb, var(--accent) 7%, transparent)); }
+  }
+  dialog[open], details[open] > :not(summary) { animation: folio-reveal 150ms ease-out; }
+  dialog[open]::backdrop { animation: folio-shade 150ms ease-out; }
+  @keyframes folio-reveal { from { opacity: .55; translate: 0 4px; } }
+  @keyframes folio-shade { from { opacity: 0; } }
+}

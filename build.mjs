@@ -10,14 +10,14 @@ async function asset(name, mime) {
   return 'data:' + mime + ';base64,' + bytes.toString('base64');
 }
 let html = await read('index.html');
-for (const name of ['base.css','sections.css','today.css','plan.css','focus.css']) {
+for (const name of ['base.css','sections.css','today.css','plan.css','focus.css','motion.css']) {
   let css = await read(name);
   for (const match of [...css.matchAll(/url\("(assets\/fonts\/[^"]+)"\)/g)]) {
     css = css.replace(match[0], 'url("' + await asset(match[1], 'font/woff2') + '")');
   }
   html = html.replace('<link rel="stylesheet" href="' + name + '">', () => '<style>\n' + css + '\n</style>');
 }
-for (const name of ['engine.js','data.js','sections.js','projects.js','today.js','plan.js','focus.js','app.js']) {
+for (const name of ['engine.js','data.js','sections.js','projects.js','today.js','plan.js','focus.js','motion.js','app.js']) {
   let js = await read(name);
   html = html.replace('<script src="' + name + '"></script>', () => '<script>\n' + js.replace(/<\/script\b/gi, '<\\/script') + '\n</script>');
 }

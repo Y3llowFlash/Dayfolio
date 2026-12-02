@@ -290,6 +290,7 @@
       [...new Set(old.map(t=>t.date))].map(day=>'<button type="button" class="prior-day" data-day="'+day+'"><strong>'+briefDate(day)+'</strong><span>'+esc(old.filter(t=>t.date===day).map(t=>t.title).join(' · '))+'</span>'+icons('right',14)+'</button>').join(''));
   }
   function render(){
+    const motionBefore=FolioMotion.snapshot();
     const context=ctx();
     const prior=history.state;
     if(!prior?.dayfolio || prior.date!==date || prior.focusId!==focusId){
@@ -314,6 +315,7 @@
     $('#save-status').textContent=readonly?'In memory only':'Saved on this device';
     $('#sample-action').hidden=!state.sample;
     $('meta[name="theme-color"]').content=dark?'#1d1d1a':'#f8f1e6';
+    FolioMotion.finish(motionBefore);
   }
   function eventClick(e){
     const b=e.target.closest('button');if(!b)return;

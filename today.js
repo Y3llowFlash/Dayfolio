@@ -32,7 +32,7 @@
     return '<div class="at-gauge' + (value ? '' : ' at-unset') + '" id="today-energy" tabindex="0" role="slider" aria-label="Energy level" aria-valuemin="1" aria-valuemax="5" aria-valuenow="' +
       (value || 3) + '" aria-valuetext="' + (value ? value + ' of 5, ' + levels[value - 1] : 'Not set. Choose a level from 1 to 5.') + '">' +
       '<svg aria-hidden="true" viewBox="0 0 400 205"><g fill="none" stroke="var(--line)"><path d="' + arc(132) + '"/><path d="' + arc(126) + '"/></g>' +
-      '<g fill="none" stroke="currentColor">' + ticks + marker + '</g></svg>' + buttons +
+      '<g fill="none" stroke="currentColor">' + ticks + '<g class="at-needle">' + marker + '</g>'  + '</g></svg>' + buttons +
       '<span class="at-reading" aria-hidden="true"><b class="ledger-num">' + (value ? value + '<small> / 5</small>' : 'Set energy') + '</b><span>' +
       (value ? levels[value - 1] : 'Choose a mark') + '</span></span></div>';
   }
