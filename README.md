@@ -69,3 +69,13 @@ Use Node 24 and the Firebase CLI. Install the locked dependencies with lifecycle
 The rules tests need Java 21 or newer on PATH. They use the Auth and Firestore emulators with synthetic identities in `demo-dayfolio`. The emulator build (`node build-web.mjs --emulator`) writes to `dist-emulator/` and runs only on localhost. Production assets are generated separately in `dist/`.
 
 The cloud document contains a version and a JSON workspace of up to 900,000 bytes. Firestore transactions reject conflicting versions. Workspace contents stay in page memory on the client. Deleting an account removes its workspace contents and sign-in identity. A UID-keyed deletion marker rejects delayed writes from previously signed-in devices.
+
+## Hosting and release verification
+
+The Firebase Hosting site `dayfolio` belongs to project `dayfolio-ad355`. Its default Standard Firestore database uses the US multi-region `nam5`. The root page links to the guest demo at `/demo/`, the private planner at `/app/` and the privacy notice at `/privacy/`. The guest planner uses fictional data and resets on reload. The build copies an explicit list of public assets into `dist/`.
+
+    npm run test:online
+    firebase deploy --project dayfolio-ad355 --only firestore:rules,hosting
+    npm run verify:release
+
+The browser test opens two temporary Chrome profiles against the Auth and Firestore emulators. The release check verifies the live public routes, fonts, assets, response headers, Firebase configuration and denial of an anonymous workspace read. The checkpoints are tagged `phase-2.0-baseline`, `phase-2a-motion`, `phase-2b-firebase` and `phase-2c-release`.

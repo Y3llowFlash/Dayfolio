@@ -1,0 +1,46 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#f8f1e6">
+<title>Dayfolio · A planner for your energy</title>
+<meta name="description" content="Plan your tasks around your available time, energy, and recovery. Try Dayfolio with a fictional guest workspace.">
+<link rel="stylesheet" href="/assets/base.css"><link rel="stylesheet" href="/assets/public.css">
+<script src="/assets/public.js" defer></script>
+</head>
+<body class="public-page">
+<a class="skip" href="#content">Skip to content</a>
+<header class="public-header"><nav class="public-nav" aria-label="Main navigation">
+<a class="public-brand" href="/"><span class="book-sign" aria-hidden="true"></span>Dayfolio</a>
+<div><a href="/demo/">Guest demo</a><a class="nav-app" href="/app/">Open workspace <span aria-hidden="true">↗</span></a></div>
+</nav></header>
+<main id="content" class="public-main">
+<section class="hero">
+<div class="hero-copy">
+<p class="kicker">An energy-aware planner</p>
+<h1>Plan the day<br>you <em>have.</em></h1>
+<p class="hero-intro">Make a little room for recovery. Dayfolio fits your tasks around the time and energy you have today.</p>
+<div class="hero-actions"><a class="public-button" href="/app/">Open your workspace <span aria-hidden="true">↗</span></a><a class="public-text-link" href="/demo/">Try the guest demo <span aria-hidden="true">→</span></a></div>
+</div>
+<section class="ledger-preview" aria-labelledby="preview-title">
+<div class="ledger-top"><p class="kicker">Daily check-in</p><span aria-hidden="true" class="sun-sign">☼</span></div>
+<h2 id="preview-title">How’s your energy?</h2>
+<div class="energy-line"><label for="energy">Energy level</label><output id="energy-name" for="energy">Steady · 3 of 5</output></div>
+<input id="energy" type="range" min="1" max="5" value="3" step="1" aria-describedby="energy-help">
+<div class="range-ends"><span>Depleted</span><span>Full</span></div>
+<p id="energy-help">Move the slider to see your planning capacity.</p>
+<div class="capacity-rows">
+<div><span>Time available</span><span>2h 30m</span></div>
+<div><span>Reserved for recovery</span><span>30m</span></div>
+<div class="total-row"><span>Planning capacity</span><output id="capacity" for="energy" aria-live="polite">1h 36m</output></div>
+</div>
+</section>
+</section>
+<section class="public-guide" aria-label="Inside the planner">
+<article><h2>Check in</h2><p>Set your energy, focus, creative capacity, and time for the day.</p></article>
+<article><h2>Review the plan</h2><p>See what fits. Review suggested moves before changing your schedule.</p></article>
+<article><h2>Keep the bigger picture</h2><p>Link tasks to goals and projects so the next small step has a place.</p></article>
+</section>
+</main>
+<footer class="public-footer"><a class="public-brand" href="/">Dayfolio</a><div><a href="/demo/">Guest demo</a><a href="/privacy/">Privacy</a></div></footer>
+</body></html>

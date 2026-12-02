@@ -40,4 +40,17 @@ const account = template
   .replace('<script src="/assets/app.js"></script>', '<script type="module" src="/assets/start.js"></script>');
 await mkdir(path.join(out,'app'));
 await writeFile(path.join(out,'app/index.html'), account);
+await mkdir(path.join(out,'demo'));
+await mkdir(path.join(out,'privacy'));
+for (const name of ['demo.js','public.js','public.css']) {
+  await copy('web/' + name, 'assets/' + name);
+}
+const demo = template
+  .replace('<html lang="en"', '<html lang="en" data-mode="demo"')
+  .replace('<title>Dayfolio · Today</title>', '<title>Guest demo · Dayfolio</title>')
+  .replace('</head>', '<link rel="stylesheet" href="/assets/public.css">\n</head>')
+  .replace('<script src="/assets/app.js">','<script src="/assets/demo.js"></script>\n<script src="/assets/app.js">');
+await writeFile(path.join(out,'demo/index.html'), demo);
+await copy('web/landing.html', 'index.html');
+await copy('web/privacy.html', 'privacy/index.html');
 console.log('Built ' + path.basename(out) + (emulator ? ' for local emulator tests' : ' for Firebase Hosting'));
