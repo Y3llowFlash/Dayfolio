@@ -1,0 +1,37 @@
+<!doctype html>
+<html lang="en" data-theme="sepia">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#f8f1e6">
+<title>Dayfolio · Today</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='13' fill='%23825a2d'/%3E%3Cpath d='M8 26q13-3 24 6 11-9 24-6v23q-13-3-24 5-11-8-24-5z' fill='none' stroke='%23fff2df' stroke-width='3'/%3E%3Ccircle cx='32' cy='17' r='5' fill='%23fff2df'/%3E%3C/svg%3E">
+<link rel="stylesheet" href="base.css">
+<link rel="stylesheet" href="sections.css">
+<link rel="stylesheet" href="today.css">
+<link rel="stylesheet" href="plan.css">
+<link rel="stylesheet" href="focus.css">
+</head>
+<body>
+<a href="#workspace" class="skip">Skip to planner</a>
+<header class="mast"><div class="mast-inner">
+<button class="wordmark" type="button" data-nav="daily" aria-label="Dayfolio Today">
+<svg class="brand-mark" viewBox="0 0 44 42" fill="none" aria-hidden="true"><g stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 17.3c7-1.4 12.6.2 19 5 6.4-4.8 12-6.4 19-5v17.2c-6.7-1.4-12.7.6-19 4.9-6.3-4.3-12.3-6.3-19-4.9z"/><path d="M22 22.4v16M7 21.8c4.8-.4 8.3 1.1 11.1 3M7 26.2c5.4-.2 8.2 1.4 11.1 3M26 24.8c3.5-2 6.6-3 11.1-3M26 29.2c4-2.1 7.4-3.1 11.1-3M15.8 14.9a6.2 6.2 0 0 1 12.4 0M22 1.5v3.6M12.7 4.3l2 3M31.4 4.3l-2 3M7.7 10.8l3.5 1.2M36.3 10.8l-3.5 1.2"/></g></svg>
+<span>Dayfolio</span></button>
+<nav id="main-nav" aria-label="Workspace"></nav>
+<div class="utilities"><button class="icon-button" id="theme-toggle" type="button"></button><button type="button" class="icon-button" data-nav="settings" aria-label="Settings" title="Settings"></button></div>
+</div></header>
+<main id="workspace" tabindex="-1"></main>
+<footer class="foot"><div><span class="foot-brand">Dayfolio</span><span class="footer-dot">·</span><span id="save-status">Saved on this device</span></div><div class="foot-actions"><button type="button" data-nav="tasks">All tasks</button><button id="sample-action" type="button" hidden>Example tasks · Start fresh</button></div></footer>
+<dialog id="popup" aria-labelledby="modal-title"><div class="modal-head"><h2 id="modal-title"></h2><button type="button" class="icon-button" id="close-modal" aria-label="Close dialog"></button></div><div id="modal-body"></div></dialog>
+<div id="notice" role="status" aria-live="polite"></div>
+<script src="engine.js"></script>
+<script src="data.js"></script>
+<script src="sections.js"></script>
+<script src="projects.js"></script>
+<script src="today.js"></script>
+<script src="plan.js"></script>
+<script src="focus.js"></script>
+<script src="app.js"></script>
+</body>
+</html>

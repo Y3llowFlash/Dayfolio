@@ -1,0 +1,128 @@
+(() => {
+  'use strict';
+  let period = 'week';
+  const levels = ['Depleted', 'Low', 'Steady', 'Energized', 'Full'];
+  const modes = [['single','Day'], ['week','Week'], ['month','Month']];
+  const local = day => new Date(day+'T12:00:00');
+  const iso = date => [String(date.getFullYear()).padStart(4,'0'), String(date.getMonth()+1).padStart(2,'0'), String(date.getDate()).padStart(2,'0')].join('-');
+  const weekStart = (c,day) => c.addDays(day,-((local(day).getDay()+6)%7));
+  const brief = (c,day) => c.formatDate(day,{day:'numeric',month:'short'});
+  const full = (c,day) => c.formatDate(day,{weekday:'long',day:'numeric',month:'long',year:'numeric'});
+  const count = (n,word) => n+' '+word+(n===1?'':'s');
+  function compass(){
+    return '<svg class="wa-rose" viewBox="0 0 120 120" aria-hidden="true" fill="none" stroke="currentColor" stroke-width=".75"><circle cx="60" cy="60" r="44" stroke-dasharray="1 3"/><circle cx="60" cy="60" r="36"/><circle cx="60" cy="60" r="31"/><path d="M7 60h106M60 5v110M23 23l74 74M23 97l74-74" opacity=".6"/><path d="M60 10l6 43 30 7-30 7-6 43-6-43-30-7 30-7z"/><path d="M60 10v50l6-7zM96 60H60l6 7zM60 110V60l-6 7zM24 60h36l-6-7z" fill="currentColor"/><circle cx="60" cy="60" r="3" fill="currentColor"/></svg>';
+  }
+  function taskButton(c,t,proposed=false){
+    const klass = 'wa-task'+(proposed?' wa-ghost':'')+(t.done?' wa-finished':'');
+    const mark = proposed?'↳':t.done?'✓':t.due && t.due<=c.today()?'✦':'·';
+    const label = [proposed?'Proposed move':'Edit task', t.title,t.area,t.assignee?'Assigned to '+t.assignee:'',count(t.duration,'minute'),t.done?'Completed':''].filter(Boolean).join(', ');
+    return `<button type="button" class="${klass}" data-task="${c.esc(t.id)}" aria-label="${c.esc(label)}">
+      <span class="wa-mark" aria-hidden="true">${mark}</span><span>${c.esc(t.title)}${t.assignee?'<small> · '+c.esc(t.assignee)+'</small>':''}</span>
+      <small>${Number(t.duration)}m</small></button>`;
+  }
+  function dayInfo(c,day,planning,p){
+    return {day, tasks:c.state.tasks.filter(t=>t.date===day), off:c.engine.capacity(planning,day).off,
+      arrivals:p.moves.filter(m=>m.to===day).map(m=>c.state.tasks.find(t=>t.id===m.id)).filter(Boolean)};
+  }
+  function dayRow(c,day,index,planning,p){
+    const {tasks,off,arrivals}=dayInfo(c,day,planning,p),selected=day===c.date;
+    const label=[full(c,day),count(tasks.length,'task'),off?'Day off':'',arrivals.length?count(arrivals.length,'proposed move'):''].filter(Boolean).join(', ');
+    return `<div class="wa-row ${selected?'wa-selected':''} ${off?'fs-off':''}" style="--at-col:${index+1}">
+      <button type="button" class="wa-date ${off?'fs-off':''}" data-fs="day" data-date="${day}" aria-label="${c.esc(label)}" aria-pressed="${selected}">
+        <span>${day.slice(-2)}</span><small>${c.formatDate(day,{weekday:'short'})}</small></button>
+      <div class="wa-entries">${off?'<span class="wa-rest">Day off</span>':''}
+        ${tasks.map(t=>taskButton(c,t)).join('')}${arrivals.map(t=>taskButton(c,t,true)).join('')}
+        ${!off&&!tasks.length&&!arrivals.length?'<span class="wa-rest">Open day</span>':''}</div></div>`;
+  }
+  function month(c,planning,p){
+    const first=c.date.slice(0,7)+'-01', start=weekStart(c,first),date=local(first);
+    date.setMonth(date.getMonth()+1,0);
+    const numDays=date.getDate();
+    const n=Math.ceil((((local(first).getDay()+6)%7)+numDays)/7)*7;
+    const cells=Array.from({length:n},(_,i)=>{
+      const day=c.addDays(start,i);
+      if(!day)return '<span aria-hidden="true"></span>';
+      const {tasks,off,arrivals}=dayInfo(c,day,planning,p);
+      const meta=[count(tasks.length,'task'),off?'Day off':'',arrivals.length?count(arrivals.length,'proposed move'):''].filter(Boolean).join(', ');
+      return `<button class="wa-cell ${day===c.date?'wa-selected':''} ${off?'fs-off':''} ${day.slice(0,7)!==first.slice(0,7)?'wa-out':''}" data-fs="day" data-date="${day}" aria-label="${c.esc(full(c,day)+', '+meta)}" aria-pressed="${day===c.date}">
+        <span>${Number(day.slice(-2))}</span><small>${tasks.length?count(tasks.length,'task'):off?'Off':''}</small>
+        ${arrivals.length?'<small class="wa-pencil">↳ +'+arrivals.length+'</small>':''}</button>`;
+    }).join('');
+    return '<div class="wa-month">'+['Mon','Tue','Wed','Thu','Fri','Sat','Sun'].map(v=>'<span class="wa-letter">'+v+'</span>').join('')+cells+'</div>';
+  }
+  function notes(c,planning,p){
+    const {capacity,workload}=c.engine,cap=capacity(planning,c.date),load=workload(planning,c.date),selected=c.quickEnergy??c.state.checkins[c.date]?.energy;
+    const today=c.date===c.today(),tasks=c.state.tasks.filter(t=>t.date===c.date);
+    const actions=tasks.map(t=>{
+      const detail=[t.area,t.assignee?'Assigned to '+t.assignee:'',t.due?'Due '+brief(c,t.due):''].filter(Boolean).join(' · ');
+      return `<li><button type="button" class="wa-check" data-done="${c.esc(t.id)}" aria-pressed="${!!t.done}" aria-label="${c.esc((t.done?'Reopen ':'Complete ')+t.title)}">${t.done?'✓':''}</button>
+        <button class="wa-action ${t.done?'wa-finished':''}" data-task="${c.esc(t.id)}"><span>${c.esc(t.title)}</span><small>${c.esc(detail)}</small></button>
+        <small>${Number(t.duration)}m</small>${!t.done&&!t.assignee?'<button class="wa-focus" data-focus-task="'+c.esc(t.id)+'" title="Open Focus" aria-label="'+c.esc('Focus on '+t.title)+'">↗</button>':''}</li>`;
+    }).join('');
+    const moves=p.moves.map(m=>{
+      const t=c.state.tasks.find(task=>task.id===m.id);
+      return t?'<li>'+c.esc(t.title)+' <span>→ '+brief(c,m.to)+'</span></li>':'';
+    }).join('');
+    return `<aside class="wa-notes">
+      <div class="wa-notehead"><span class="wa-label">Day notes</span><span>${c.formatDate(c.date,{weekday:'short',day:'numeric',month:'short'})}</span></div>
+      <h3>Energy check-in</h3><div class="wa-energyword"><span>${selected?levels[selected-1]:'Not recorded'}</span><small>${selected?selected+' / 5':''}</small></div>
+      <div class="wa-levels" role="group" aria-label="Energy level">${levels.map((label,i)=>'<button data-at-energy="'+(i+1)+'" aria-label="'+(i+1)+' of 5, '+label+'" aria-pressed="'+(selected===i+1)+'">'+(i+1)+'</button>').join('')}</div>
+      <p class="wa-budget"><strong>${load.minutes} min</strong> planned · <strong>${cap.minutes} min</strong> capacity</p>
+      <p class="wa-minor">${cap.off?'Day off · ':''}${cap.available} min available · ${cap.recovery} min recovery</p>
+      <button id="open-checkin" class="wa-link">${c.state.checkins[c.date]?'Edit check-in':'Record check-in'}</button>
+      ${moves?'<details class="wa-proposal"><summary>'+count(p.moves.length,'proposed move')+'</summary><ul>'+moves+'</ul></details>':''}
+      <button id="review-plan" class="wa-review">Review redistribution <span>↗</span></button>
+      <div class="wa-actionhead"><h4>${today?'Today’s actions':'Selected day’s actions'}</h4><button data-action="new-task" aria-label="Add task" title="Add task">+</button></div>
+      ${actions?'<ul class="wa-agenda">'+actions+'</ul>':'<p class="wa-minor">No tasks scheduled.</p>'}
+      <nav class="wa-links" aria-label="Related views"><button data-nav="daily">Open Today ↗</button><button data-nav="tasks">All tasks ↗</button><button data-nav="goals">Goals ↗</button><button data-nav="projects">Projects ↗</button></nav>
+    </aside>`;
+  }
+  function adjacent(c,step){
+    if(period==='month'){
+      const date=local(c.date);date.setDate(1);date.setMonth(date.getMonth()+step);
+      return date.getFullYear()>=1 && date.getFullYear()<=9999 ? iso(date) : null;
+    }
+    const next=c.addDays(c.date,step*(period==='week'?7:1));
+    if(next || period!=='week')return next;
+    const boundary=step>0?c.engine.maxDate:c.engine.minDate;
+    return weekStart(c,c.date)===weekStart(c,boundary)?null:boundary;
+  }
+  function screen(c){
+    const planning=c.planningState||c.state,p=c.engine.propose(planning,c.date),start=weekStart(c,c.date);
+    const dates=period==='single'?[c.date]:Array.from({length:7},(_,i)=>c.addDays(start,i)).filter(Boolean);
+    const date=local(c.date),thurs=c.addDays(start,3);
+    const jan=Date.parse(thurs.slice(0,4)+'-01-01'),dt=Date.parse(thurs);
+    const weekNo=Math.ceil(((dt-jan)/86400000+1)/7);
+    const range=period==='week'?brief(c,start)+' — '+brief(c,dates[dates.length-1]):period==='month'?c.formatDate(c.date,{month:'long',year:'numeric'}):c.formatDate(c.date,{weekday:'long',day:'numeric',month:'short'});
+    const periodName=modes.find(([value])=>value===period)[1].toLowerCase();
+    return `<section class="wa-plan"><div class="wa-intro"><div><p class="wa-label">${period==='week'?'Week '+weekNo+' / Weekly planner':period==='month'?'Monthly planner':'Daily planner'}</p>
+      <div class="wa-period"><h1>${c.formatDate(c.date,{month:'long'})}</h1><span>${date.getFullYear()}</span></div></div>${compass()}
+      <div class="wa-switch" role="group" aria-label="Calendar view">${modes.map(([v,l])=>'<button data-fs="'+v+'" aria-pressed="'+(period===v)+'">'+l+'</button>').join('')}</div></div>
+      <div class="wa-spread"><div class="wa-ledger"><div class="wa-ledgerhead"><h2>${range}</h2><div class="wa-arrows">
+      <button data-fs="today">Today</button><button data-fs="prev" ${adjacent(c,-1)?'':'disabled'} aria-label="Previous ${periodName}">‹</button><button data-fs="next" ${adjacent(c,1)?'':'disabled'} aria-label="Next ${periodName}">›</button></div></div>
+      ${period==='month'?month(c,planning,p):'<div class="wa-days wa-'+period+'">'+dates.map((d,i)=>dayRow(c,d,i,planning,p)).join('')+'</div>'}
+      ${p.moves.length?'<p class="wa-legend"><span>┄</span> Pencilled entries move after confirmation.</p>':''}
+      </div>${notes(c,planning,p)}</div></section>`;
+  }
+  function bind(c){
+    const root=document.querySelector('.wa-plan');if(!root)return;
+    root.onclick=e=>{
+      const b=e.target.closest('button');if(!b)return;
+      if(b.dataset.atEnergy){
+        const value=Number(b.dataset.atEnergy);c.previewEnergy(value);
+        document.querySelector('[data-at-energy="'+value+'"]')?.focus({preventScroll:true});return;
+      }
+      const a=b.dataset.fs;if(!a)return;
+      if(modes.some(([v])=>v===a))period=a;
+      else if(a==='day')c.setDate(b.dataset.date);
+      else if(a==='today')c.setDate(c.today());
+      else if(a==='next'||a==='prev'){
+        const next=adjacent(c,a==='next'?1:-1);if(!next)return;
+        c.setDate(next);
+      }
+      c.render();
+      document.querySelector('.wa-plan [data-fs="'+a+'"]'+(a==='day'?'[data-date="'+b.dataset.date+'"]':''))?.focus({preventScroll:true});
+    };
+  }
+  globalThis.FolioPlan={screen,bind};
+})();
