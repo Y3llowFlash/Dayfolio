@@ -4,7 +4,13 @@
   const sections = globalThis.FolioSections;
   const dataTools = globalThis.FolioData;
   const key = 'dayfolio.workspace.v1';
-  const areas = ['Mathgician', 'ITPEC', 'University', 'Content', 'Personal'];
+  const mode = document.documentElement.dataset.mode || 'standalone';
+  const standalone = mode === 'standalone', account = mode === 'account', guest = mode === 'demo';
+  if (!standalone && !account && !guest) return;
+  const examples = standalone ? globalThis.DayfolioStandalone : globalThis.DayfolioDemo;
+  const areas = account ? ['Work', 'Learning', 'Home', 'Community', 'Personal'] : examples.areas;
+  const colors = ['area-violet','area-gold','area-blue','area-clay','area-green'];
+  const sessionHistory = new Map();
   const views = {daily:'Today', planner:'Plan', focus:'Focus', goals:'Goals', projects:'Projects', tasks:'All tasks', settings:'Settings'};
   const primaryViews = ['daily','planner','focus','goals','projects'];
   const routes = {daily:'today',planner:'plan'};
@@ -16,9 +22,9 @@
   }
   const levels = ['Depleted', 'Low', 'Steady', 'Energized', 'Full'];
   const anchors = {
-    show:{label:'Show up', help:'Share something with your audience.', icon:'sunrise', color:'itpec'},
-    reach:{label:'Reach out', help:'Make time for a conversation.', icon:'message', color:'personal'},
-    build:{label:'Build', help:'Move a project forward.', icon:'hammer', color:'mathgician'}
+    show:{label:'Show up', help:'Share something with your audience.', icon:'sunrise', color:'area-gold'},
+    reach:{label:'Reach out', help:'Make time for a conversation.', icon:'message', color:'area-green'},
+    build:{label:'Build', help:'Move a project forward.', icon:'hammer', color:'area-violet'}
   };
   const shapes = {
     daily:'<path d="M3 6.5c3.2-.8 6.3-.1 9 2 2.7-2.1 5.8-2.8 9-2v13c-3.3-.7-6.6 0-9 2-2.4-2-5.7-2.7-9-2zM12 8.5v13"/><path d="M6 10.1c1.2 0 2.1.2 3.2.7m5.6 0c1-.5 2-.7 3.2-.7"/>',
@@ -50,44 +56,14 @@
   const uid = () => globalThis.crypto?.randomUUID?.() || Date.now().toString(36)+'-'+Math.random().toString(36).slice(2);
   const formatDate = (iso, options) => new Intl.DateTimeFormat('en-GB', options).format(new Date(iso+'T12:00:00'));
   const briefDate = iso => formatDate(iso,{weekday:'short',day:'numeric',month:'short'});
-  const areaClass = area => areas.includes(area) ? area.toLowerCase() : '';
+  const areaClass = area => colors[areas.indexOf(area)] || '';
   const duration = n => n>=60 ? Math.floor(n/60)+'h'+(n%60?' '+n%60+'m':'') : n+'m';
   const $ = (selector,root=document) => root.querySelector(selector);
-  function demo() {
-    const day=engine.today(), plus=n=>engine.addDays(day,n);
-    const goals=[
-      {id:'sample-g1',title:'Release the next playable chapter',area:'Mathgician',due:plus(21),sample:true},
-      {id:'sample-g2',title:'Finish the FE revision series',area:'ITPEC',due:plus(30),sample:true},
-      {id:'sample-g3',title:'Submit the project proposal',area:'University',due:plus(15),sample:true}
-    ];
-    const task=(id,title,area,min,extra)=>({id:'sample-t'+id,title,area,date:day,due:'',duration:min,priority:'medium',mental:2,creative:2,anchor:'',done:false,assignee:'',goalId:'',sample:true,...extra});
-    const tasks=[
-      task(1,'Prepare the next FE lesson','ITPEC',55,{due:day,priority:'high',mental:4,anchor:'show',goalId:'sample-g2'}),
-      task(2,'Sketch the next Mathgician encounter','Mathgician',75,{due:plus(5),priority:'high',creative:5,mental:3,anchor:'build',goalId:'sample-g1'}),
-      task(3,'Reply to my project supervisor','University',20,{due:plus(2),anchor:'reach',goalId:'sample-g3'}),
-      task(4,'Outline a short teaching reel','Content',50,{creative:4}),
-      task(5,'Plan meals for the weekend','Personal',25,{priority:'low',mental:1,creative:1}),
-      task(6,'Playtest the new encounter','Mathgician',65,{date:plus(2),mental:4,goalId:'sample-g1'}),
-      task(7,'Review the methods chapter','University',45,{date:plus(1),goalId:'sample-g3',due:plus(7)}),
-      task(8,'Take a walk by the lake','Personal',30,{date:plus(1),mental:1,creative:1}),
-      task(9,'Check the rough-cut captions','Content',20,{date:plus(2),assignee:'Editor'})
-    ];
-    const projects=[
-      {id:'sample-p1',title:'The next playable chapter',area:'Mathgician',sample:true},
-      {id:'sample-p2',title:'FE revision series',area:'ITPEC',sample:true},
-      {id:'sample-p3',title:'Final-year project',area:'University',sample:true}
-    ];
-    for(const entry of [...tasks,...goals]){
-      const project=projects.find(p=>p.area===entry.area);
-      if(project)entry.projectId=project.id;
-    }
-    return {version:1,sample:true,theme:'sepia',tasks,goals,projects,checkins:{},settings:{available:240,recovery:30,daysOff:[0],offDates:[]}};
-  }
   let storedRaw=null, storageProblem='',readonly=false;
-  let state;
-  try {
+  let state = guest ? examples.create(engine) : null;
+  if (standalone) try {
     storedRaw=localStorage.getItem(key);
-    if(storedRaw===null)state=demo();
+    if(storedRaw===null)state=examples.create(engine);
     else{
       const saved=JSON.parse(storedRaw);
       if(!dataTools.validate(saved))throw Error('Unreadable workspace');
@@ -98,7 +74,7 @@
     storageProblem=storedRaw===null
       ? 'Browser storage is unavailable. Changes are held in memory. Export a backup before closing.'
       : 'This browser’s saved planner could not be read. Its data is preserved. Restore a valid backup in Settings to resume saving.';
-    state=demo();
+    state=examples.create(engine);
     if(storedRaw!==null){state.tasks=[];state.goals=[];state.projects=[];state.sample=false;}
   }
   let view=currentRoute(), focusId=null;
@@ -121,6 +97,8 @@
   }
   $('#popup').addEventListener('close',()=>{if(returnFocus?.isConnected)returnFocus.focus({preventScroll:true});returnFocus=null;});
   function save(){
+    if (guest) return true;
+    if (account) return state && globalThis.DayfolioOnline.save(state);
     if(readonly)return;
     try{
       const latest=localStorage.getItem(key);
@@ -137,15 +115,24 @@
       readonly=true;storageProblem='This browser could not save changes. Export a backup before closing.';
     }
   }
-  if(storedRaw===null&&!readonly)save();
+  if(standalone&&storedRaw===null&&!readonly)save();
   function setDate(next){
     if(!engine.isDate(next))return;
     if(next!==date){date=next;quickEnergy=null;focusId=null;}
   }
+  function routeSnapshot() {
+    if (!account) return {dayfolio:true,date,focusId};
+    const entry = uid();
+    sessionHistory.set(entry, {date,focusId});
+    return {dayfolio:true,entry};
+  }
+  function readRoute() {
+    return account ? sessionHistory.get(history.state?.entry) : history.state;
+  }
   function navigate(to){
     if(!Object.hasOwn(views,to))return;
     const hash='#'+(routes[to]||to);
-    const routeState={dayfolio:true,date,focusId};
+    const routeState=routeSnapshot();
     if(location.hash!==hash)history.pushState(routeState,'',hash);
     else history.replaceState(routeState,'',hash);
     view=to;closeModal();render();
@@ -174,6 +161,7 @@
     render();
   }
   function replaceState(next){
+    if (!standalone) return false;
     try{
       const latest=localStorage.getItem(key);
       if(latest!==storedRaw){toast('Your planner changed in another tab. Reopen the backup and review it again.');return false;}
@@ -185,7 +173,10 @@
     }
   }
   function ctx(){
-    return {state,date,engine,areas,esc,icons,uid,areaClass,formatDate,addDays:engine.addDays,today:engine.today,
+    const availableAreas = account
+      ? [...new Set([...areas,...[...state.tasks,...state.goals,...(state.projects||[])].map(item=>item.area)])]
+      : areas;
+    return {state,date,engine,areas:availableAreas,esc,icons,uid,areaClass,formatDate,addDays:engine.addDays,today:engine.today,
       setDate,setDaily,navigate,save,render,toast,modal,closeModal,replaceState,quickEnergy,planningState:planningState(),
       previewEnergy,focusId,openFocus,setFocus(id){focusId=id;render();},openPlan,anchors,duration,taskRow,
       openTask:(id,preset)=>sections.taskForm(ctx(),id,preset),openGoal:(id,preset)=>sections.goalForm(ctx(),id,preset)};
@@ -292,9 +283,9 @@
   function render(){
     const motionBefore=FolioMotion.snapshot();
     const context=ctx();
-    const prior=history.state;
-    if(!prior?.dayfolio || prior.date!==date || prior.focusId!==focusId){
-      history.replaceState({dayfolio:true,date,focusId},'');
+    const prior=readRoute();
+    if(!prior || prior.date!==date || prior.focusId!==focusId){
+      history.replaceState(routeSnapshot(),'');
     }
     document.documentElement.dataset.theme=state.theme||'sepia';
     document.title='Dayfolio · '+views[view];
@@ -309,15 +300,17 @@
     const page=module?module.screen(context):sections[view](context);
     $('#workspace').dataset.view=view;
     $('#workspace').innerHTML=(readonly?'<p class="storage-error" role="alert">'+esc(storageProblem)+'</p>':'')+page+
-      (view==='daily'?carryover():'')+(view==='settings'?dataTools.dataPanel(context):'');
+      (view==='daily'?carryover():'')+(standalone&&view==='settings'?dataTools.dataPanel(context):'');
     if(module)module.bind(context);else sections.bind(context);
-    if(view==='settings')dataTools.bind(context);
-    $('#save-status').textContent=readonly?'In memory only':'Saved on this device';
-    $('#sample-action').hidden=!state.sample;
+    if(standalone&&view==='settings')dataTools.bind(context);
+    $('#save-status').textContent=guest?'Temporary demo':account?'Account workspace':readonly?'In memory only':'Saved on this device';
+    $('#sample-action').hidden=account || (!guest && !state.sample);
+    if (guest) $('#sample-action').textContent='Reset demo';
     $('meta[name="theme-color"]').content=dark?'#1d1d1a':'#f8f1e6';
     FolioMotion.finish(motionBefore);
   }
   function eventClick(e){
+    if (!state) return;
     const b=e.target.closest('button');if(!b)return;
     if(b.dataset.nav){
       if(b.dataset.nav==='daily'&&b.closest('.mast'))setDate(engine.today());
@@ -337,7 +330,13 @@
     if(b.dataset.anchor){openAnchor(b.dataset.anchor);return;}
     if(b.id==='open-checkin'){checkin();return;}
     if(b.id==='review-plan'){if(quickEnergy!==null)checkin(true);else review();return;}
-    if(b.id==='sample-action'){fresh();return;}
+    if(b.id==='sample-action'){
+      if (guest) {
+        modal('Reset the demo?', '<p>Restore the fictional workspace and discard your demo edits.</p><div class="form-actions"><button class="btn" data-dismiss>Cancel</button><button class="btn btn-primary" id="reset-demo">Reset demo</button></div>');
+        $('#reset-demo').onclick=()=>{resetPlanner();state=examples.create(engine);render();toast('Demo reset.');};
+      } else if (standalone) fresh();
+      return;
+    }
     if(b.id==='theme-toggle'){state.theme=state.theme==='dark'?'sepia':'dark';save();render();return;}
     const action=b.dataset.action;
     if(action==='date')openDate();
@@ -351,18 +350,52 @@
   $('.skip').addEventListener('click',e=>{e.preventDefault();$('#workspace').focus();});
   $('#popup').addEventListener('click',e=>{if(e.target!==$('#popup'))return;const r=e.target.getBoundingClientRect();if(e.clientX<r.left||e.clientX>r.right||e.clientY<r.top||e.clientY>r.bottom)closeModal();});
   window.addEventListener('hashchange',()=>{
-    if(location.hash==='#workspace')return;
-    const snapshot=history.state;
-    if(snapshot?.dayfolio && /^\d{4}-\d{2}-\d{2}$/.test(snapshot.date))setDate(snapshot.date);
+    if(!state || location.hash==='#workspace')return;
+    const snapshot=readRoute();
+    if(snapshot && /^\d{4}-\d{2}-\d{2}$/.test(snapshot.date))setDate(snapshot.date);
     focusId=snapshot?.focusId||null;
     view=currentRoute();closeModal();render();window.scrollTo(0,0);
   });
-  window.addEventListener('storage',e=>{
+  if (standalone) window.addEventListener('storage',e=>{
     if(e.key!==key||e.newValue===storedRaw||!e.newValue)return;
     try{
       const latest=JSON.parse(e.newValue);
       if(dataTools.validate(latest)){state=latest;storedRaw=e.newValue;quickEnergy=null;closeModal();render();toast('Planner updated from another tab.');}
     }catch{/* Ignore a malformed external write. */}
   });
-  render();
+  function resetPlanner() {
+    state=null;
+    returnFocus=null;
+    closeModal();
+    clearTimeout(noticeTimer);
+    for (const selector of ['#modal-title','#modal-body','#notice','#workspace','#main-nav','#save-status']) {
+      $(selector).replaceChildren();
+    }
+    $('#workspace').removeAttribute('data-view');
+    $('#sample-action').hidden=true;
+    document.documentElement.dataset.theme='sepia';
+    document.title='Dayfolio';
+    sessionHistory.clear();
+    history.replaceState(null,'',location.pathname+location.search);
+    quickEnergy=null;
+    focusId=null;
+    date=engine.today();
+    view='daily';
+    sections.reset();
+    globalThis.FolioProjects.reset();
+    globalThis.FolioPlan.reset();
+  }
+  if (account) {
+    globalThis.DayfolioOnline.subscribe(next=>{
+      if (!next) { resetPlanner(); return; }
+      returnFocus=null;
+      closeModal();
+      $('#modal-body').replaceChildren();
+      $('#modal-title').replaceChildren();
+      state=next;
+      quickEnergy=null;
+      if (!state.tasks.some(task=>task.id===focusId)) focusId=null;
+      render();
+    });
+  } else render();
 })();

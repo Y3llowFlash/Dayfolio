@@ -98,5 +98,5 @@
       }
     };
   }
-  globalThis.FolioProjects={screen,bind};
+  globalThis.FolioProjects={reset:()=>{selection=null;},screen,bind};
 })();

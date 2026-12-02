@@ -124,5 +124,5 @@
       document.querySelector('.wa-plan [data-fs="'+a+'"]'+(a==='day'?'[data-date="'+b.dataset.date+'"]':''))?.focus({preventScroll:true});
     };
   }
-  globalThis.FolioPlan={screen,bind};
+  globalThis.FolioPlan={reset:()=>{period="week";},screen,bind};
 })();

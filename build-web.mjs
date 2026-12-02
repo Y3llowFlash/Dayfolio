@@ -1,0 +1,43 @@
+// Only the explicitly enumerated files below belong in Firebase Hosting.
+import { build } from 'esbuild';
+import { cp, mkdir, readFile, rm, writeFile } from 'node:fs/promises';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+const root = path.dirname(fileURLToPath(import.meta.url));
+const emulator = process.argv.includes('--emulator');
+const out = path.join(root, emulator ? 'dist-emulator' : 'dist');
+const assets = path.join(out, 'assets');
+await rm(out, {recursive:true, force:true});
+await mkdir(assets, {recursive:true});
+const css = ['base','sections','today','plan','focus','motion'];
+const scripts = ['engine','data','sections','projects','today','plan','focus','motion','app'];
+const read = file => readFile(path.join(root, file), 'utf8');
+const copy = (file, dest) => cp(path.join(root, file), path.join(out, dest));
+for (const name of css) {
+  const style = (await read(name + '.css')).replaceAll('url("assets/fonts/', 'url("fonts/');
+  await writeFile(path.join(assets, name + '.css'), style);
+}
+for (const name of scripts) await copy(name + '.js', 'assets/' + name + '.js');
+await cp(path.join(root,'assets/fonts'), path.join(assets,'fonts'), {recursive:true});
+await copy('web/account.css', 'assets/account.css');
+await build({
+  entryPoints:[path.join(root,'web/start.mjs')], outfile:path.join(assets,'start.js'),
+  bundle:true, minify:true, format:'esm', platform:'browser', target:'es2022',
+  external:['/assets/app.js'], define:{DAYFOLIO_EMULATOR:String(emulator)},
+  legalComments:'eof'
+});
+
+const template = (await read('index.html'))
+  .replace(/<script src="standalone-examples\.js"><\/script>\s*/, '')
+  .replace(/(href|src)="([a-z-]+\.(?:js|css))"/g, '$1="/assets/$2"');
+const account = template
+  .replace('<html lang="en"', '<html lang="en" data-mode="account"')
+  .replace('<title>Dayfolio · Today</title>', '<title>Your workspace · Dayfolio</title>')
+  .replace('</head>', '<link rel="stylesheet" href="/assets/account.css">\n</head>')
+  .replace('<body>', '<body><div class="account-links"><a href="/">Dayfolio</a><a href="/privacy/">Privacy</a></div><section id="dayfolio-account" class="workspace-gate" aria-label="Your account"><p>Opening Dayfolio…</p></section><div id="dayfolio-planner" hidden>')
+  .replace('<script src="/assets/engine.js">','</div><script src="/assets/engine.js">')
+  .replace('<script src="/assets/app.js"></script>', '<script type="module" src="/assets/start.js"></script>');
+await mkdir(path.join(out,'app'));
+await writeFile(path.join(out,'app/index.html'), account);
+console.log('Built ' + path.basename(out) + (emulator ? ' for local emulator tests' : ' for Firebase Hosting'));

@@ -17,7 +17,7 @@ for (const name of ['base.css','sections.css','today.css','plan.css','focus.css'
   }
   html = html.replace('<link rel="stylesheet" href="' + name + '">', () => '<style>\n' + css + '\n</style>');
 }
-for (const name of ['engine.js','data.js','sections.js','projects.js','today.js','plan.js','focus.js','motion.js','app.js']) {
+for (const name of ['engine.js','data.js','sections.js','projects.js','today.js','plan.js','focus.js','motion.js','standalone-examples.js','app.js']) {
   let js = await read(name);
   html = html.replace('<script src="' + name + '"></script>', () => '<script>\n' + js.replace(/<\/script\b/gi, '<\\/script') + '\n</script>');
 }

@@ -1,0 +1,25 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    match /workspaces/{uid} {
+      function owner() {
+        return request.auth != null && request.auth.uid == uid;
+      }
+      function workspace(version) {
+        let record = request.resource.data;
+        return record.keys().hasOnly(['version', 'payload'])
+          && record.version is int && record.version == version
+          && record.payload is string && record.payload.size() <= 900000;
+      }
+      function deletion() {
+        let record = request.resource.data;
+        return record.keys().hasOnly(['deleted']) && record.deleted == true
+          && request.time.toMillis() - request.auth.token.auth_time * 1000 < 300000;
+      }
+      allow get: if owner();
+      allow create: if owner() && (workspace(1) || deletion());
+      allow update: if owner() && !('deleted' in resource.data)
+        && (workspace(resource.data.version + 1) || deletion());
+    }
+  }
+}

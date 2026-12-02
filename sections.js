@@ -1,11 +1,12 @@
 (() => {
   'use strict';
-  const ui = { area: '', status: 'open', owner: 'all', schedule: 'all' };
+  const defaults = { area: '', status: 'open', owner: 'all', schedule: 'all' };
   const weekdays = ['Sun','Mon','Tue','Wed','Thu','Fri','Sat'];
   const anchors = {show: 'Show up', reach: 'Reach out', build: 'Build'};
   const parse = d => new Date(d + 'T12:00:00');
   const opt = (c, value, label, selected) => '<option value="'+c.esc(String(value))+'"'+(String(value)===String(selected)?' selected':'')+'>'+c.esc(label)+'</option>';
   const btn = (act,label,cls='btn',attrs='') => '<button type="button" class="'+cls+'" data-fs="'+act+'" '+attrs+'>'+label+'</button>';
+  const ui = {...defaults};
   const attr = (c,id) => 'data-id="'+c.esc(String(id))+'"';
   const head = (title,action='') => '<div class="page-title fs-heading"><h1>'+title+'</h1>'+action+'</div>';
   const field = (label,control) => '<label class="field"><span>'+label+'</span>'+control+'</label>';
@@ -195,5 +196,5 @@
       Object.assign(c.state.settings,{daysOff:data.getAll('daysOff').map(Number),offDates:[...new Set(dates)].sort(),available:Number(data.get('available')),recovery:Number(data.get('recovery'))});c.save();c.render();c.toast('Preferences saved');
     };
   }
-  globalThis.FolioSections={tasks,goals,settings,bind,taskForm:(c,id,preset)=>editor(c,id,false,preset),goalForm:(c,id,preset)=>editor(c,id,true,preset)};
+  globalThis.FolioSections={reset:()=>Object.assign(ui,defaults),tasks,goals,settings,bind,taskForm:(c,id,preset)=>editor(c,id,false,preset),goalForm:(c,id,preset)=>editor(c,id,true,preset)};
 })();

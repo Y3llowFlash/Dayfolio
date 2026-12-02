@@ -1,5 +1,15 @@
 # Dayfolio
 
+Dayfolio supports a portable planner and a private, synchronized web workspace.
+
+## Online workspace
+
+Open **Your workspace** and sign in with Google. A new account opens an empty planner. Changes sync between signed-in devices. If two devices save competing edits, export a copy if needed and choose which version to keep. Offline changes stay in the open tab until the connection returns. Sign out from the account controls when using a shared computer.
+
+For a planner opened as a local HTML file, open the original file in the same browser, go to **Settings → Local backup → Download backup**, then choose **Import backup** in the signed-in workspace. Review the destination before confirming. **Import from this browser** works for legacy data on the same web origin. The original local workspace remains available.
+
+## Portable planner
+
 Open **Dayfolio.html** to use the standalone planner. It works offline and includes its fonts. Reopen it at the same path in the same browser profile to keep using your saved workspace.
 
 ## Using the planner
@@ -46,3 +56,16 @@ Open **index.html** alongside the source files for development. To build the por
 The browser tests use a temporary Chrome or Chromium profile. Set CHROME_PATH to the browser executable if needed. The screen matrix accepts a screenshot output directory as its second argument. To test the same-path upgrade, give the upgrade test the previous HTML from the checkpoint and the new portable HTML. It runs the upgrade on temporary copies.
 
     node tests/upgrade-browser.cjs path/to/previous/Dayfolio.html Dayfolio.html
+
+## Online development
+
+Use Node 24 and the Firebase CLI. Install the locked dependencies with lifecycle scripts disabled. The browser bundle reads the selected app’s public configuration from Firebase Hosting and verifies its project and app identifiers.
+
+    npm ci --ignore-scripts
+    npm test
+    npm run build
+    npm run test:rules
+
+The rules tests need Java 21 or newer on PATH. They use the Auth and Firestore emulators with synthetic identities in `demo-dayfolio`. The emulator build (`node build-web.mjs --emulator`) writes to `dist-emulator/` and runs only on localhost. Production assets are generated separately in `dist/`.
+
+The cloud document contains a version and a JSON workspace of up to 900,000 bytes. Firestore transactions reject conflicting versions. Workspace contents stay in page memory on the client. Deleting an account removes its workspace contents and sign-in identity. A UID-keyed deletion marker rejects delayed writes from previously signed-in devices.
