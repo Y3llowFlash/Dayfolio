@@ -187,6 +187,7 @@ async function run() {
     assert.equal(await theme(), changedTheme);
     await testAnchorsAndSamples();
     await testCheckinAndMoves();
+    await testLighterAndAppointment();
     await send('Emulation.setDeviceMetricsOverride', { width: 390, height: 844, deviceScaleFactor: 1, mobile: true });
     for (const view of ['daily', 'planner', 'focus', 'goals', 'projects', 'tasks', 'settings']) {
       await nav(view);
@@ -271,6 +272,64 @@ async function run() {
     assert.deepEqual(after.checkins, before.checkins);
     assert.ok(after.checkins[date]);
     assert.equal(after.sample, false);
+  }
+
+  async function testLighterAndAppointment() {
+    const originalId = 'browser-fixture-0';
+    const original = (await state()).tasks.find(t => t.id === originalId);
+    const edit = id => click('[data-fs="edit-task"][data-id="' + id + '"]');
+    await nav('tasks');
+    await edit(originalId);
+    await fill('#fs-editor', {requiredEnergy:0});
+    await save('#fs-editor');
+    assert.equal((await state()).tasks.find(t => t.id === originalId).requiredEnergy, 0);
+    await edit(originalId);
+    await fill('#fs-editor', {requiredEnergy:65, lighterTitle:'Review one note', lighterDuration:5, lighterEnergy:0});
+    await save('#fs-editor');
+    const configured = (await state()).tasks.find(t => t.id === originalId);
+    assert.equal(configured.requiredEnergy,65);
+    assert.deepEqual(configured.lighter,{title:'Review one note',duration:5,requiredEnergy:0});
+
+    await act('new-task');
+    await fill('#fs-editor',{title:'Print studio visit',date:original.date,duration:20,fixed:true,appointmentTime:'10:00'});
+    await save('#fs-editor');
+    const appointment = (await state()).tasks.find(t=>t.title==='Print studio visit');
+    assert.equal(appointment.fixed,true);
+    assert.equal(appointment.appointmentTime,'10:00');
+    await edit(appointment.id);
+    await fill('#fs-editor',{appointmentTime:'10:30'});
+    await save('#fs-editor');
+    const before = await state();
+    await nav('daily');
+    await evaluate(()=>document.getElementById('today-energy').dispatchEvent(new KeyboardEvent('keydown',{key:'Home',bubbles:true})));
+    const card = id => evaluate(id=>{
+      const el=document.querySelector('.at-card[data-task="'+id+'"]');
+      return {day:el.closest('[data-column]').dataset.column,incoming:el.classList.contains('at-incoming'),text:el.textContent};
+    },id);
+    const fixed = await card(appointment.id);
+    assert.equal(fixed.day, original.date);
+    assert.equal(fixed.incoming,false);
+    assert.match(fixed.text,/10:30/);
+    assert.equal((await card(originalId)).incoming,true);
+    assert.deepEqual(await state(),before);
+    await click('#review-plan');
+    await click('#proposal-form input[name="lighter"]');
+    await save('#proposal-form');
+    const saved = await state();
+    assert.equal(saved.checkins[original.date].energyPercent,0);
+    const parent = saved.tasks.find(t=>t.id===originalId);
+    const child = saved.tasks.find(t=>t.lighterFor===originalId);
+    assert.ok(parent.date>original.date);
+    assert.equal(child.title,'Review one note');
+    assert.equal(child.requiredEnergy,0);
+    assert.equal(child.date,original.date);
+    assert.equal(child.done,false);
+    assert.deepEqual(saved.tasks.find(t=>t.id===appointment.id),before.tasks.find(t=>t.id===appointment.id));
+    await nav('tasks');
+    await click('[data-fs="toggle"][data-id="'+child.id+'"]');
+    const completed = await state();
+    assert.equal(completed.tasks.find(t=>t.id===child.id).done,true);
+    assert.equal(completed.tasks.find(t=>t.id===originalId).done,false);
   }
 
   async function testCheckinAndMoves() {

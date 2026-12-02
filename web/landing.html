@@ -25,14 +25,14 @@
 <section class="ledger-preview" aria-labelledby="preview-title">
 <div class="ledger-top"><p class="kicker">Daily check-in</p><span aria-hidden="true" class="sun-sign">☼</span></div>
 <h2 id="preview-title">How’s your energy?</h2>
-<div class="energy-line"><label for="energy">Energy level</label><output id="energy-name" for="energy">Steady · 3 of 5</output></div>
-<input id="energy" type="range" min="1" max="5" value="3" step="1" aria-describedby="energy-help">
-<div class="range-ends"><span>Depleted</span><span>Full</span></div>
-<p id="energy-help">Move the slider to see your planning capacity.</p>
+<div class="energy-line"><label for="energy">Energy level</label><output id="energy-name" for="energy">Balanced · 50%</output></div>
+<input id="energy" type="range" min="0" max="100" value="50" step="1" aria-describedby="energy-help">
+<div class="range-ends"><span>Rest</span><span>Full</span></div>
+<p id="energy-help">Adjust your energy to see which tasks fit.</p>
 <div class="capacity-rows">
-<div><span>Time available</span><span>2h 30m</span></div>
-<div><span>Reserved for recovery</span><span>30m</span></div>
-<div class="total-row"><span>Planning capacity</span><output id="capacity" for="energy" aria-live="polite">1h 36m</output></div>
+<div><span>Available after recovery</span><span>2 hours</span></div>
+<div><span>Highest eligible requirement</span><output id="threshold" for="energy">50%</output></div>
+<div class="total-row"><span>Suggested action</span><output id="capacity" for="energy" aria-live="polite">Sort the specimen notes</output></div>
 </div>
 </section>
 </section>

@@ -1,14 +1,14 @@
 (() => {
-  const energy = document.getElementById('energy');
-  if (!energy) return;
-  const labels = ['Depleted','Low','Steady','Energized','Full'];
+  const slider = document.getElementById('energy');
+  const actions = [[85,'Ink two illustrations'],[50,'Sort the specimen notes'],[25,'Choose paper for the proof'],[15,'Thank the seed donors']];
   function update() {
-    const level = Number(energy.value);
-    const minutes = Math.floor(120 * (5 + level) / 10);
-    document.getElementById('energy-name').value = labels[level-1] + ' · ' + level + ' of 5';
-    document.getElementById('capacity').value = Math.floor(minutes / 60) + 'h' + (minutes % 60 ? ' ' + minutes % 60 + 'm' : '');
-    energy.setAttribute('aria-valuetext', labels[level-1] + ', ' + level + ' of 5');
+    const percent = Number(slider.value);
+    const label = ['Rest','Low','Balanced','Energized','Full'][Math.max(0,Math.ceil(percent / 20) - 1)];
+    document.getElementById('energy-name').value = label + ' · ' + percent + '%';
+    document.getElementById('threshold').value = percent + '%';
+    document.getElementById('capacity').value = actions.find(([minimum]) => minimum <= percent)?.[1] ?? 'Leave room for rest';
+    slider.setAttribute('aria-valuetext', percent + '%, ' + label);
   }
-  energy.addEventListener('input',update);
+  slider.addEventListener('input',update);
   update();
 })();

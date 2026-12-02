@@ -4,7 +4,7 @@ Dayfolio supports a portable planner and a private, synchronized web workspace.
 
 ## Online workspace
 
-Open **Your workspace** and sign in with Google. A new account opens an empty planner. Changes sync between signed-in devices. If two devices save competing edits, export a copy if needed and choose which version to keep. Offline changes stay in the open tab until the connection returns. Sign out from the account controls when using a shared computer.
+Open **Your workspace** and sign in with Google. A new account opens an empty planner. Changes sync between signed-in devices. If two devices save competing edits, you can export the unsynced copy. A conflicting adaptive plan requires reviewing the latest cloud schedule again. Offline changes stay in the open tab until the connection returns. Sign out from the account controls when using a shared computer.
 
 For a planner opened as a local HTML file, open the original file in the same browser, go to **Settings → Local backup → Download backup**, then choose **Import backup** in the signed-in workspace. Review the destination before confirming. **Import from this browser** works for legacy data on the same web origin. The original local workspace remains available.
 
@@ -14,23 +14,19 @@ Open **Dayfolio.html** to use the standalone planner. It works offline and inclu
 
 ## Using the planner
 
-- **Today** opens on the current date. Tap or drag the numbered energy dial, or use its arrow keys, to preview a level. Choose **Record check-in** or **Save check-in** to set mental and creative capacity, available time, recovery, and an optional note. The date heading opens another day.
+- **Today** shows a 0–100% energy dial. Drag, tap, or use the arrow keys to see eligible actions and preview the week's individual task cards. Use **Check-in details** for mental and creative capacity, available time, recovery, or a note. **Confirm** applies the displayed energy and proposed moves. **Review individually** lets you keep selected dates and opt into a configured lighter action. **Cancel preview** restores the confirmed board.
 - **Plan** shows the selected week, month, or day. Select a date to read its tasks and energy notes. Proposed arrivals use a dashed outline. Open **Review redistribution**, read the reasons and destinations, select the moves you want, and confirm. Only confirmed moves change task dates.
 - **Focus** opens a single unfinished personal task. Choose the focus control beside a task to work on it, or use **Choose another task** in the reading room. **Mark complete** updates the original task, its linked goal, and its daily anchor.
 - **Goals** shows target dates and progress from linked tasks. Expand a goal to view its tasks or add linked work directly.
 - **Projects** groups tasks and goals within Mathgician, ITPEC, University, Content, and Personal. Named projects are optional. Existing work without a project appears under **Unfiled work** in its area. Deleting a project returns its entries to that area.
-- **All tasks**, available from Plan and the footer, includes unscheduled work and filters for area, ownership, completion, and schedule. A task can have a duration, priority, deadline, separate mental and creative demands, a project, a goal, an assignee, and an anchor.
+- **All tasks**, available from Plan and the footer, includes unscheduled work and filters for area, ownership, completion, and schedule. Flexible tasks can have a minimum energy percentage, separate mental and creative demands, duration, priority, deadline, project, goal, assignee and anchor. A fixed appointment keeps its date and can include a start time.
 - **Settings**, in the top bar, holds default time budgets, recovery, recurring and specific days off, and backup tools. The theme button switches between sepia and dark. **Start fresh** in the footer removes the example content after confirmation.
 
 The daily anchors are **Show up**, **Reach out**, and **Build**. Open one in Today to link an existing task for that day or create a task. Completing a linked task marks that anchor complete for the day.
 
 ## Scheduling
 
-Dayfolio reserves recovery minutes, then applies 60%, 70%, 80%, 90%, or 100% of the remaining minutes at energy levels one through five. Without a check-in, the planner uses the default time budget and assumes full energy and effort capacity. Days off have zero work capacity. Only unfinished tasks assigned to you count toward your workload. An assignee records a handoff and releases those minutes.
-
-The scheduler protects tasks due on or before the selected day, including deadlines inherited from linked goals. It considers other work by priority, effective deadline, and anchor status. It looks up to 28 days ahead for dates with time and effort capacity before or on the deadline, taking other commitments and proposed moves into account. Earlier unfinished work can move to the current day or later. A conflict with no fitting date appears for manual review. Confirmation checks the chosen moves again.
-
-The standalone planner uses local scheduling rules and whole-day time budgets. Its scope is personal planning on one browser and device.
+The time budget is available minutes minus recovery. Dayfolio checks energy eligibility separately, protects appointments and deadlines, and balances proposed moves against work already on future days. Settings includes the default energy assumption for dates without a recorded level. The initial assumption is 70%. Further details, including the five-level migration and rest-day behavior, are in the [adaptive planning design](docs/adaptive-energy.md).
 
 ## Existing workspaces and backups
 

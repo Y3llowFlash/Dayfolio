@@ -217,7 +217,9 @@
     text(root.querySelector('.at-board-energy output'),n+'%');
     text(root.querySelector('[data-percent]'),String(n));
     text(root.querySelector('[data-energy-label]'),label);
-    text(root.querySelector('[data-energy-status]'),draft?'Preview':c.state.checkins[c.date]?'Recorded':'Planning estimate');
+    const entry=c.state.checkins[c.date];
+    const recorded=entry?.energyPercent!=null || entry?.energy!=null;
+    text(root.querySelector('[data-energy-status]'),draft?'Preview':recorded?'Recorded':'Planning estimate');
     const cap=p.capacity;
     text(root.querySelector('.at-capacity .ledger-num'),cap.minutes+' min');
     text(root.querySelector('.at-capacity small'),cap.available+' min available · '+cap.recovery+' min recovery');
@@ -250,7 +252,7 @@
     text(root.querySelector('[data-impact]'),moves?'When you confirm, '+moves+' '+(moves===1?'task will move.':'tasks will move.'):'Task dates stay as scheduled.');
     const confirm=root.querySelector('[data-action="confirm-energy"]');
     text(confirm,'Confirm '+n+'%');
-    confirm.disabled=Boolean(c.justConfirmed) || (!draft && !moves && !!c.state.checkins[c.date]);
+    confirm.disabled=Boolean(c.justConfirmed) || (!draft && !moves && recorded);
     root.querySelector('[data-action="cancel-energy"]').hidden=!draft;
     if (previous!==n && !ui.dragging) FolioMotion.reveal(root.querySelector('[data-energy-label]'));
     board(c,ui,draft?p:{...p,moves:[]});
