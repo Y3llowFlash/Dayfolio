@@ -40,8 +40,7 @@
     const available = Math.max(0, entry.available ?? settings.available ?? 240);
     const recovery = Math.max(0, entry.recovery ?? settings.recovery ?? 30);
     const off = (settings.daysOff || []).includes(day.getDay()) || (settings.offDates || []).includes(date);
-    const energy = level(entry.energy ?? 5);
-    const minutes = off ? 0 : Math.floor(Math.max(0, available - recovery) * (5 + energy) / 10);
+    const minutes = off ? 0 : Math.max(0, available - recovery);
     return { minutes, mental: level(entry.mental ?? 5), creative: level(entry.creative ?? 5), off, recovery, available };
   }
 
@@ -77,56 +76,120 @@
       Number(Boolean(b.task.anchor)) - Number(Boolean(a.task.anchor));
   }
 
-  function propose(state, date) {
-    const cap = capacity(state, date);
-    const moves = [], warnings = [];
-    const actualDay = today();
-    const goals = new Map((state.goals || []).map(goal => [goal.id, goal]));
-    const tasks = state.tasks.filter(t => t.date === date && personal(t)).map(t => schedulingWindow(t, goals));
-    const protectedTasks = tasks.filter(t => t.due && t.due <= date);
-    const otherTasks = tasks.filter(t => !t.due || t.due > date).sort(prefers);
+  function energyPercent(state, date) {
+    const entry = state.checkins?.[date] || {};
+    return entry.energyPercent ?? (entry.energy == null ? state.settings?.futureEnergyPercent ?? 70 : (level(entry.energy) - 1) * 25);
+  }
+
+  function requiredEnergy(task) {
+    return Number.isInteger(task.requiredEnergy) ? task.requiredEnergy : null;
+  }
+
+  function preview(state, date, percent = energyPercent(state, date)) {
+    if (!Number.isInteger(percent) || percent < 0 || percent > 100) throw new RangeError("Invalid energy percentage.");
+    const cap = capacity(state, date), actualDay = today();
+    const result = {date, energyPercent:percent, capacity:cap, recommended:[], fixed:[], urgent:[], lighter:[], manual:[], moves:[], warnings:[]};
+    const goals = new Map((state.goals || []).map(g => [g.id, g]));
+    const tasks = state.tasks.filter(t => personal(t) && t.date === date).map(t => schedulingWindow(t, goals)).sort(prefers);
+    const flexible = [], excluded = [];
     let used = 0;
-    for (const { task, due, bound } of tasks) {
-      if (due && due < actualDay) warnings.push(task.title + " is overdue against its " + bound + ".");
-      if (due && capacity(state, due).off) warnings.push(task.title + " has a " + bound + " on a day off.");
-    }
-    for (const { task: t, due, bound } of protectedTasks) {
-      used += t.duration;
-      if (due < date && due >= actualDay) warnings.push(t.title + " is scheduled after its " + bound + ".");
-      if (cap.off || used > cap.minutes || t.mental > cap.mental || t.creative > cap.creative)
-        warnings.push(t.title + " needs a manual decision to protect its " + bound + ".");
+    for (const item of tasks) {
+      const {task, due, bound} = item;
+      if (due && due < actualDay) result.warnings.push(task.title + " is overdue against its " + bound + ".");
+      if (due && capacity(state, due).off) result.warnings.push(task.title + " has a " + bound + " on a day off.");
+      if (!task.fixed && (!due || due > date)) { flexible.push(item); continue; }
+      (task.fixed ? result.fixed : result.urgent).push(task.id);
+      used += task.duration;
+      if (cap.off || used > cap.minutes || requiredEnergy(task) > percent || task.mental > cap.mental || task.creative > cap.creative) {
+        result.warnings.push(task.title + " needs a manual decision to protect its " + (task.fixed ? "fixed appointment" : bound) + ".");
+      }
     }
     const future = new Map();
-    for (const { task: t, due, bound } of otherTasks) {
-      const demanding = t.mental > cap.mental || t.creative > cap.creative;
-      if (date >= actualDay && !cap.off && !demanding && used + t.duration <= cap.minutes) {
-        used += t.duration;
+    const existing = new Map();
+    const acceptedLights = new Set();
+    for (const task of state.tasks) {
+      if (task.lighterDate === date) acceptedLights.add(task.lighterFor);
+      if (personal(task) && task.date) existing.set(task.date, (existing.get(task.date) || 0) + task.duration);
+    }
+    function destination(item) {
+      const {task, due} = item;
+      let day = date < actualDay ? actualDay : addDays(date, 1);
+      for (let i = 0; i < horizon && day && (!due || day <= due);) {
+        let best = null, score = Infinity;
+        for (let j = 0; j < 7 && day && (!due || day <= due); j++, i++, day = addDays(day, 1)) {
+          if (!future.has(day)) future.set(day, {cap:capacity(state, day), energy:energyPercent(state, day), used:existing.get(day) || 0});
+          const next = future.get(day);
+          if (next.cap.off || next.used + task.duration > next.cap.minutes || task.mental > next.cap.mental ||
+              task.creative > next.cap.creative || requiredEnergy(task) > next.energy || (!next.energy && requiredEnergy(task) === null)) continue;
+          const ratio = (next.used + task.duration) / next.cap.minutes;
+          if (ratio < score) { best = day; score = ratio; }
+        }
+        if (best) { future.get(best).used += task.duration; return best; }
+      }
+      return null;
+    }
+    for (const item of flexible) {
+      const {task, due, bound} = item;
+      const requirement = requiredEnergy(task);
+      let reason = "";
+      if (date < actualDay) reason = "Unfinished work from an earlier day.";
+      else if (cap.off) reason = "This is a day off.";
+      else if (!percent && requirement === null) {
+        reason = "Energy requirement unspecified on a rest day.";
+        result.manual.push({id:task.id, reason});
+        excluded.push(task);
+        continue;
+      } else if (requirement > percent) reason = "Requires " + requirement + "% energy.";
+      else if (task.mental > cap.mental || task.creative > cap.creative) reason = "Exceeds mental or creative capacity.";
+      else if (used + task.duration > cap.minutes) reason = "Exceeds available work time.";
+      if (!reason) {
+        result.recommended.push(task.id);
+        used += task.duration;
         continue;
       }
-      const first = date < actualDay ? actualDay : addDays(date, 1);
-      let target = first;
-      let fit = false;
-      for (let i = 0; target && i < horizon && (!due || target <= due); i++, target = addDays(target, 1)) {
-        if (!future.has(target)) future.set(target, { cap: capacity(state, target), load: workload(state, target) });
-        const next = future.get(target);
-        if (!next.cap.off && next.load.minutes + t.duration <= next.cap.minutes &&
-            Math.max(next.load.mental, t.mental) <= next.cap.mental &&
-            Math.max(next.load.creative, t.creative) <= next.cap.creative) {
-          next.load.minutes += t.duration;
-          fit = true;
-          break;
-        }
-      }
-      if (fit) {
-        const reason = date < actualDay ? "Unfinished work from an earlier day." : cap.off ? "This is a day off." :
-          demanding ? "The task exceeds this day’s mental or creative capacity." : "The task exceeds the available work time.";
-        moves.push({ id: t.id, from: date, to: target, reason });
-      } else {
-        used += t.duration;
-        warnings.push(t.title + " has no fitting day within the next 28 days" + (due ? " on or before its " + bound : "") + ".");
+      excluded.push(task);
+      const to = destination(item);
+      if (to) result.moves.push({id:task.id, from:date, to, reason});
+      else {
+        const message = task.title + " has no fitting day within the next 28 days" + (due ? " on or before its " + bound : "") + ".";
+        result.manual.push({id:task.id, reason:reason + " " + message});
+        result.warnings.push(message);
       }
     }
-    return { moves, warnings };
+    if (!cap.off && date >= actualDay) for (const task of excluded) {
+      const light = task.lighter;
+      if (!light || acceptedLights.has(task.id) || light.requiredEnergy > percent || light.duration + used > cap.minutes) continue;
+      result.lighter.push({id:task.id,title:light.title,duration:light.duration,requiredEnergy:light.requiredEnergy});
+      used += light.duration;
+    }
+    return result;
+  }
+
+  function propose(state, date) {
+    const {moves, warnings} = preview(state, date);
+    return {moves, warnings};
+  }
+
+  function confirmPreview(state, proposal, selectedIds = [], lightIds = []) {
+    const fresh = preview(state, proposal.date, proposal.energyPercent);
+    if (JSON.stringify(proposal) !== JSON.stringify(fresh)) throw Error("The schedule changed. Review a fresh preview.");
+    const moves = new Map(fresh.moves.map(m => [m.id,m]));
+    const lights = new Map(fresh.lighter.map(l => [l.id,l]));
+    for (const [selection, available] of [[selectedIds,moves],[lightIds,lights]]) {
+      if (new Set(selection).size !== selection.length || selection.some(id => !available.has(id))) throw Error("Invalid or stale selection.");
+    }
+    const next = structuredClone(state);
+    const day = next.checkins[proposal.date] ||= {};
+    day.energyPercent = proposal.energyPercent;
+    const tasks = new Map(next.tasks.map(t => [t.id,t]));
+    for (const id of selectedIds) tasks.get(id).date = moves.get(id).to;
+    for (const id of lightIds) {
+      const parent = tasks.get(id), light = lights.get(id);
+      next.tasks.push({id:globalThis.crypto.randomUUID(), date:proposal.date, title:light.title, duration:light.duration,
+        requiredEnergy:light.requiredEnergy, area:parent.area, projectId:parent.projectId || "", mental:1, creative:1,
+        priority:parent.priority, anchor:"", goalId:"", assignee:"", due:"", done:false, lighterFor:id, lighterDate:proposal.date});
+    }
+    return next;
   }
 
   function applyProposal(state, date, selectedMoves) {
@@ -145,7 +208,7 @@
     return { applied, skipped };
   }
 
-  const api = { minDate, maxDate, isDate: value => Boolean(localDay(value)), today, addDays, capacity, workload, propose, applyProposal };
+  const api = { minDate, maxDate, isDate: value => Boolean(localDay(value)), today, addDays, capacity, workload, energyPercent, requiredEnergy, preview, confirmPreview, propose, applyProposal };
   globalThis.FolioEngine = api;
   if (typeof module !== "undefined" && module.exports) module.exports = api;
 })();

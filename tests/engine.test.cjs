@@ -17,10 +17,10 @@ test("local calendar arithmetic crosses leap days, DST changes and year boundari
   assert.throws(() => e.addDays("2025-02-29", 1));
 });
 
-test("check-in reserves recovery, scales usable time, and tracks each effort limit", () => {
+test("check-in reserves recovery, preserves usable time independently of energy, and tracks each effort limit", () => {
   const s = state();
   s.checkins[day] = { available: 105, recovery: 5, energy: 2, mental: 1, creative: 4 };
-  assert.deepEqual(e.capacity(s, day), { available: 105, recovery: 5, minutes: 70, mental: 1, creative: 4, off: false });
+  assert.deepEqual(e.capacity(s, day), { available: 105, recovery: 5, minutes: 100, mental: 1, creative: 4, off: false });
   s.settings.offDates.push(day);
   assert.equal(e.capacity(s, day).minutes, 0);
 });
