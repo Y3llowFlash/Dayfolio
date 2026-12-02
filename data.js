@@ -8,6 +8,7 @@
   const named = (value, limit) => text(value, limit) && value.trim().length > 0;
   const optional = (value, test) => value === undefined || test(value);
   const level = value => integer(value, 1, 5);
+  const percent = value => integer(value, 0, 100);
   const minutes = value => integer(value, 0, 1440);
   const sample = value => optional(value.sample, v => typeof v === 'boolean');
 
@@ -35,7 +36,7 @@
   }
 
   function checkin(item) {
-    return record(item) && sample(item) && ['energy', 'mental', 'creative'].every(k => optional(item[k], level)) &&
+    return record(item) && sample(item) && optional(item.energyPercent, percent) && ['energy', 'mental', 'creative'].every(k => optional(item[k], level)) &&
       ['available', 'recovery'].every(k => optional(item[k], minutes)) &&
       optional(item.note, value => text(value, 1500));
   }
@@ -55,7 +56,7 @@
         !optional(data.theme, v => v === 'dark' || v === 'sepia') ||
         !record(data.settings) || !record(data.checkins)) return false;
     const s = data.settings;
-    if (!minutes(s.available) || !minutes(s.recovery) ||
+    if (!optional(s.futureEnergyPercent, percent) || !minutes(s.available) || !minutes(s.recovery) ||
         !Array.isArray(s.daysOff) || !s.daysOff.every(v => integer(v, 0, 6)) ||
         !Array.isArray(s.offDates) || !s.offDates.every(date) ||
         !Object.entries(data.checkins).every(([key, value]) => date(key) && checkin(value))) return false;
@@ -67,6 +68,10 @@
     if (!uniqueItems(data.goals, baseItem)) return false;
     const goalIds = new Set(data.goals.map(g => g.id));
     return uniqueItems(data.tasks, t => baseItem(t) && optionalDate(t.date) &&
+      optional(t.requiredEnergy, percent) && optional(t.fixed, flag => typeof flag === 'boolean') &&
+      (!t.fixed || date(t.date)) && optional(t.appointmentTime, time => t.fixed === true && typeof time === 'string' && /^([01]\d|2[0-3]):[0-5]\d$/.test(time)) &&
+      optional(t.lighter, l => record(l) && named(l.title, 240) && integer(l.duration, 1, 1440) && percent(l.requiredEnergy)) &&
+      optional(t.lighterFor, id => named(id, 256)) && optional(t.lighterDate, date) &&
       integer(t.duration, 1, 1440) && level(t.mental) && level(t.creative) &&
       ['high', 'medium', 'low'].includes(t.priority) && typeof t.done === 'boolean' &&
       optional(t.assignee, v => text(v, 120)) && optional(t.anchor, v => ['', 'show', 'reach', 'build'].includes(v)) &&

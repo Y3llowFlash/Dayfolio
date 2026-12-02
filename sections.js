@@ -91,7 +91,7 @@
   }
   function settings(c) {
     const s=c.state.settings;
-    return '<section class="fs">'+head('Preferences')+'<form id="fs-settings" class="card fs-settings"><h3>Daily capacity</h3><div class="form-grid">'+field('Available minutes',num('available',s.available,0,1440))+field('Recovery minutes',num('recovery',s.recovery,0,1440))+'</div><h3>Recurring days off</h3><div class="fs-days">'+weekdays.map((w,i)=>'<label><input type="checkbox" name="daysOff" value="'+i+'" '+((s.daysOff||[]).includes(i)?'checked':'')+'> '+w+'</label>').join('')+'</div><h3>Specific days off</h3>'+field('Dates (one per line)','<textarea name="offDates" rows="3" placeholder="YYYY-MM-DD">'+c.esc((s.offDates||[]).join('\n'))+'</textarea>')+'<div class="form-actions"><button class="btn btn-primary">Save preferences</button></div></form></section>';
+    return '<section class="fs">'+head('Preferences')+'<form id="fs-settings" class="card fs-settings"><h3>Daily capacity</h3><div class="form-grid">'+field('Available minutes',num('available',s.available,0,1440))+field('Recovery minutes',num('recovery',s.recovery,0,1440))+field('Assumed future energy (%)',num('futureEnergyPercent',s.futureEnergyPercent??70,0,100))+'<p class="fs-field-note">Used when planning ahead on days without an energy check-in.</p>'+'</div><h3>Recurring days off</h3><div class="fs-days">'+weekdays.map((w,i)=>'<label><input type="checkbox" name="daysOff" value="'+i+'" '+((s.daysOff||[]).includes(i)?'checked':'')+'> '+w+'</label>').join('')+'</div><h3>Specific days off</h3>'+field('Dates (one per line)','<textarea name="offDates" rows="3" placeholder="YYYY-MM-DD">'+c.esc((s.offDates||[]).join('\n'))+'</textarea>')+'<div class="form-actions"><button class="btn btn-primary">Save preferences</button></div></form></section>';
   }
   function num(name,value,min,max) {return '<input type="number" required name="'+name+'" min="'+min+'" max="'+max+'" value="'+Number(value)+'">';}
   function editor(c,id,isGoal,preset={}) {
@@ -124,8 +124,17 @@
     const taskFields='<div class="form-grid">'+area+
       field('Scheduled date',input('date','date'))+
       field('Duration (minutes)',num('duration',item.duration??30,1,1440))+due+
+      field('Required energy (%)',input('requiredEnergy','number','min="0" max="100" placeholder="No minimum"'))+
       field('Priority',select('priority',[['low','Low'],['medium','Medium'],['high','High']]))+
       '<label class="fs-completed"><input name="done" type="checkbox" '+(item.done?'checked':'')+'> Completed</label></div>'+
+      '<details class="fs-form-group" '+(item.fixed?'open':'')+'><summary>Appointment</summary><div class="form-grid">'+
+      '<label class="fs-completed"><input type="checkbox" name="fixed" '+(item.fixed?'checked':'')+'> Fixed appointment</label>'+
+      field('Start time (optional)',input('appointmentTime','time'))+'</div><p class="fs-field-note">A fixed appointment stays on its scheduled date and reserves its duration.</p></details>'+
+      '<details class="fs-form-group" '+(item.lighter?'open':'')+'><summary>Lighter version</summary><div class="form-grid">'+
+      field('Small action','<input name="lighterTitle" maxlength="240" value="'+c.esc(item.lighter?.title??'')+'">')+
+      field('Minutes','<input name="lighterDuration" type="number" min="1" max="1440" value="'+(item.lighter?.duration??'')+'">')+
+      field('Required energy (%)','<input name="lighterEnergy" type="number" min="0" max="100" value="'+(item.lighter?.requiredEnergy??'')+'">')+
+      '</div><p class="fs-field-note">An approved small action is a separate task. Completing it leaves the original open.</p></details>'+
       '<details class="fs-form-group"><summary>Energy demands</summary><div class="form-grid">'+
       field('Mental demand (1–5)',num('mental',item.mental??3,1,5))+
       field('Creative demand (1–5)',num('creative',item.creative??3,1,5))+'</div></details>'+
@@ -139,10 +148,22 @@
       '<div class="form-actions">'+(old?btn('remove','Delete','btn btn-quiet'):'')+btn('cancel','Cancel')+
       '<button class="btn btn-primary" type="submit">Save '+kind+'</button>'+focus+'</div></form>');
     const f=document.getElementById('fs-editor');
+    function syncTaskFields() {
+      if (isGoal) return;
+      const fields = f.elements;
+      fields.date.required = fields.fixed.checked;
+      fields.appointmentTime.disabled = !fields.fixed.checked;
+      const hasLighter = Boolean(fields.lighterTitle.value.trim() || fields.lighterDuration.value || fields.lighterEnergy.value);
+      for (const name of ['lighterTitle','lighterDuration','lighterEnergy']) fields[name].required = hasLighter;
+    }
+    syncTaskFields();
+    f.addEventListener('invalid', e => { const details=e.target.closest('details'); if(details) details.open=true; },true);
     f.elements.area.onchange=()=>{
       f.elements.projectId.innerHTML=projectOptions(f.elements.area.value,f.elements.projectId.value);
     };
     f.oninput=()=>{
+      syncTaskFields();
+      if(!isGoal)f.elements.lighterTitle.setCustomValidity('');
       f.elements.title.setCustomValidity('');
       if(f.querySelector('.fs-save-focus'))f.querySelector('.fs-save-focus').disabled=f.elements.done.checked||Boolean(f.elements.assignee.value.trim());
     };
@@ -163,10 +184,22 @@
       if(!projects.some(p=>p.id===data.projectId && p.area===data.area))data.projectId='';
       if(!isGoal){
         for(const k of ['duration','mental','creative'])data[k]=Number(data[k]);
+        data.fixed=f.elements.fixed.checked;
+        if(data.requiredEnergy === '') delete data.requiredEnergy;
+        else data.requiredEnergy=Number(data.requiredEnergy);
+        if(!data.fixed || !data.appointmentTime) delete data.appointmentTime;
+        if(data.lighterTitle.trim()) data.lighter={...item.lighter,title:data.lighterTitle.trim(),duration:Number(data.lighterDuration),requiredEnergy:Number(data.lighterEnergy)};
+        else if(f.elements.lighterTitle.required){
+          f.elements.lighterTitle.setCustomValidity('Enter a title for the small action.');f.elements.lighterTitle.reportValidity();return;
+        }
+        for(const key of ['lighterTitle','lighterDuration','lighterEnergy']) delete data[key];
         data.done=f.elements.done.checked;data.assignee=data.assignee.trim();
         if(!c.state.goals.some(g=>g.id===data.goalId))data.goalId='';
       }
       const record=old || {id:c.uid()};
+      if(!isGoal) for(const key of ['requiredEnergy','appointmentTime','lighter']) {
+        if(!Object.hasOwn(data,key)) delete record[key];
+      }
       Object.assign(record,data);
       if(!old)collection.push(record);
       const focusAfter=e.submitter?.value==='focus' && !isGoal && runnable(record);
@@ -193,7 +226,7 @@
     if(f)f.onsubmit=e=>{
       e.preventDefault();const data=new FormData(f),dates=data.get('offDates').split(/[\s,]+/).filter(Boolean);
       if(dates.some(d=>!c.engine.isDate(d))){f.elements.offDates.setCustomValidity('Enter each date as YYYY-MM-DD.');f.elements.offDates.reportValidity();f.elements.offDates.oninput=()=>f.elements.offDates.setCustomValidity('');return;}
-      Object.assign(c.state.settings,{daysOff:data.getAll('daysOff').map(Number),offDates:[...new Set(dates)].sort(),available:Number(data.get('available')),recovery:Number(data.get('recovery'))});c.save();c.render();c.toast('Preferences saved');
+      Object.assign(c.state.settings,{daysOff:data.getAll('daysOff').map(Number),offDates:[...new Set(dates)].sort(),available:Number(data.get('available')),recovery:Number(data.get('recovery')),futureEnergyPercent:Number(data.get('futureEnergyPercent'))});c.save();c.render();c.toast('Preferences saved');
     };
   }
   globalThis.FolioSections={reset:()=>Object.assign(ui,defaults),tasks,goals,settings,bind,taskForm:(c,id,preset)=>editor(c,id,false,preset),goalForm:(c,id,preset)=>editor(c,id,true,preset)};

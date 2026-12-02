@@ -108,3 +108,33 @@ test('restore review counts projects in incoming and current planners before rep
   controls['folio-restore-confirm'].onclick();
   assert.deepEqual(restored, backup);
 });
+
+test('V2 fields round trip in a version 1 backup alongside legacy check-ins', () => {
+  const state = fixture();
+  state.settings.futureEnergyPercent = 0;
+  Object.assign(state.checkins['2026-12-01'], {energy:3, energyPercent:0});
+  Object.assign(state.tasks[0], {fixed:true, date:'2026-12-01', appointmentTime:'09:30', requiredEnergy:100,
+    lighter:{title:'Read one page', duration:5, requiredEnergy:0, custom:'preserve'}});
+  state.tasks.push({...state.tasks[0],id:'child',fixed:false,appointmentTime:undefined,
+    lighterFor:'t',lighterDate:'2026-12-01'});
+  const original = JSON.stringify(state);
+  assert.equal(validate(JSON.parse(original)),true);
+  assert.equal(JSON.stringify(state), original);
+});
+
+test('validates adaptive fields without assigning an energy threshold to old tasks', () => {
+  const state = fixture();
+  assert.equal(validate(state),true);
+  assert.equal(Object.hasOwn(state.tasks[0],'requiredEnergy'),false);
+  for(const update of [
+    s=>s.tasks[0].requiredEnergy=null, s=>s.tasks[0].requiredEnergy=101, s=>s.settings.futureEnergyPercent=-1,
+    s=>s.checkins['2026-12-01'].energyPercent=42.5, s=>s.tasks[0].fixed=true,
+    s=>Object.assign(s.tasks[0],{fixed:true,date:'2027-01-01',appointmentTime:'25:00'}),
+    s=>s.tasks[0].lighter={title:'',duration:1,requiredEnergy:0},
+    s=>s.tasks[0].lighter={title:'Small action',duration:0,requiredEnergy:20},
+    s=>s.tasks[0].lighter={title:'Small action',duration:1,requiredEnergy:'20'},
+    s=>s.tasks[0].lighterDate='2027-02-29', s=>s.tasks[0].lighterFor=' '
+  ]) {
+    const next=fixture(); update(next); assert.equal(validate(next),false);
+  }
+});
