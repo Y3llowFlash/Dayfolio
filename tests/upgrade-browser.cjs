@@ -216,7 +216,8 @@ async function run() {
     let present = await state();
     assert.equal(present.tasks.find(t => t.id === 'lesson').projectId, project.id);
     assert.equal(present.goals[0].projectId, project.id);
-    assert.deepEqual(present.checkins, preview.checkins);
+    const confirmedDate=Object.keys(preview.checkins)[0];
+    assert.deepEqual(present.checkins,{...preview.checkins,[confirmedDate]:{...preview.checkins[confirmedDate],energyPercent:100}});
     assert.deepEqual(present.settings, preview.settings);
     assert.equal(present.tasks.find(t => t.id === 'delegated').assignee, 'Mya');
     assert.deepEqual(present.tasks.map(t => t.anchor), preview.tasks.map(t => t.anchor));

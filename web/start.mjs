@@ -14,7 +14,7 @@ async function start() {
   if (DAYFOLIO_EMULATOR) {
     if (!['localhost', '127.0.0.1'].includes(location.hostname)) throw Error('Local test origin required');
     config = {apiKey:'demo-key', appId:'1:123:web:demo', authDomain:'demo-dayfolio.firebaseapp.com', projectId:'demo-dayfolio'};
-    options.emulators = {host:'127.0.0.1'};
+    options.emulators = {host:'127.0.0.1', firestorePort:DAYFOLIO_TEST_FIRESTORE_PORT};
   } else {
     const response = await fetch('/__/firebase/init.json', {cache:'no-store'});
     if (!response.ok) throw Error('Could not load the Dayfolio configuration');

@@ -211,19 +211,21 @@ async function run() {
     await save('#fs-settings');
     await nav('daily');
     const original = await state();
-    const displayedCapacity = () => evaluate(() => document.querySelectorAll('.ledger-num')[1].textContent);
+    const displayedCapacity = () => evaluate(() => document.querySelector('.at-capacity .ledger-num').textContent);
     const initialCapacity = await displayedCapacity();
-    await click('[data-energy="1"]');
-    assert.notEqual(await displayedCapacity(), initialCapacity);
-    assert.equal(await evaluate(() => document.querySelector('.check-card .state-label').textContent), 'Unsaved');
+    await evaluate(() => document.getElementById('today-energy').dispatchEvent(new KeyboardEvent('keydown',{key:'Home',bubbles:true})));
+    assert.equal(await displayedCapacity(), initialCapacity, 'Energy changes eligibility independently of time');
+    assert.equal(await evaluate(() => document.querySelector('.check-card .state-label').textContent), 'Preview');
     await click('#open-checkin');
     await click('#checkin-form [data-dismiss]');
     assert.deepEqual(await state(), original);
     await reload();
     assert.equal(await displayedCapacity(), initialCapacity);
     await click('#open-checkin');
-    await fill('#checkin-form', { energy: 3, available: 200, recovery: 25 });
+    await fill('#checkin-form', { energyPercent: 50, available: 200, recovery: 25 });
     await save('#checkin-form');
+    await evaluate(()=>{ for(const input of document.querySelectorAll('#proposal-form input[name="moves"]'))input.checked=false; });
+    await save('#proposal-form');
 
     const date = await evaluate(() => FolioEngine.today());
     const candidate = original.tasks.find(t => t.date === date && !t.anchor && !t.done);
@@ -233,7 +235,9 @@ async function run() {
     await fill('#anchor-form', { task: candidate.id });
     await save('#anchor-form');
     assert.equal((await state()).tasks.find(t => t.id === candidate.id).anchor, 'show');
-    await click('[data-done="' + candidate.id + '"]');
+    await click('[data-anchor="show"]');
+    await click('#popup [data-done="' + candidate.id + '"]');
+    await click('#close-modal');
     const completion = () => evaluate(() => document.querySelector('.anchor-card .state-label').textContent);
     assert.equal(await completion(), '1 of 3');
     await click('[data-anchor="reach"]');
@@ -243,7 +247,9 @@ async function run() {
     await save('#fs-editor');
     const personal = (await state()).tasks.find(t => t.title === 'Personal anchor');
     assert.equal(personal.anchor, 'reach');
-    await click('[data-done="' + personal.id + '"]');
+    await click('[data-anchor="reach"]');
+    await click('#popup [data-done="' + personal.id + '"]');
+    await click('#close-modal');
     assert.equal(await completion(), '2 of 3');
     const build = original.tasks.find(t => t.date === date && t.anchor === 'build');
     await click('[data-anchor="build"]');
@@ -287,14 +293,11 @@ async function run() {
     await nav('daily');
     await click('#open-checkin');
     const original = await state();
-    await fill('#checkin-form', { available: 60, recovery: 0, energy: 5, mental: 5, creative: 5 });
+    await fill('#checkin-form', { available: 60, recovery: 0, energyPercent: 100, mental: 5, creative: 5 });
     assert.deepEqual((await state()).tasks, original.tasks);
     assert.deepEqual((await state()).checkins[date], original.checkins[date]);
     await save('#checkin-form');
-    const saved = await state();
-    assert.equal(saved.checkins[date].available, 60);
-    assert.deepEqual(saved.tasks, original.tasks);
-    await click('#review-plan');
+    assert.deepEqual(await state(),original,'Reviewing a proposed check-in must not persist it');
     await waitFor('#proposal-form');
     assert.deepEqual((await state()).tasks, original.tasks);
     await click('#close-modal');
@@ -308,6 +311,8 @@ async function run() {
     });
     await save('#proposal-form');
     const after = await state();
+    assert.equal(after.checkins[date].available,60);
+    assert.equal(after.checkins[date].energyPercent,100);
     assert.equal(after.tasks[0].date, date);
     assert.ok(after.tasks[1].date > date);
   }

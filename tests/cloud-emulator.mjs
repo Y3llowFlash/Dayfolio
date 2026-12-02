@@ -12,7 +12,7 @@ import {
 import { createCloudClient } from "../cloud/index.mjs";
 
 const config = { projectId: "demo-dayfolio", apiKey: "demo-api-key", authDomain: "demo-dayfolio.firebaseapp.com" };
-const emulators = { host: "127.0.0.1", authPort: 9099, firestorePort: 8080 };
+const emulators = { host: "127.0.0.1", authPort: 9099, firestorePort: Number(process.env.DAYFOLIO_TEST_FIRESTORE_PORT || 8080) };
 const denied = { code: "permission-denied" };
 setLogLevel("silent");
 

@@ -6,6 +6,8 @@ import { fileURLToPath } from 'node:url';
 
 const root = path.dirname(fileURLToPath(import.meta.url));
 const emulator = process.argv.includes('--emulator');
+const testFirestorePort = emulator ? Number(process.env.DAYFOLIO_TEST_FIRESTORE_PORT || 8080) : 8080;
+if (!Number.isInteger(testFirestorePort) || testFirestorePort < 1 || testFirestorePort > 65535) throw Error('Invalid test Firestore port');
 const out = path.join(root, emulator ? 'dist-emulator' : 'dist');
 const assets = path.join(out, 'assets');
 await rm(out, {recursive:true, force:true});
@@ -24,7 +26,7 @@ await copy('web/account.css', 'assets/account.css');
 await build({
   entryPoints:[path.join(root,'web/start.mjs')], outfile:path.join(assets,'start.js'),
   bundle:true, minify:true, format:'esm', platform:'browser', target:'es2022',
-  external:['/assets/app.js'], define:{DAYFOLIO_EMULATOR:String(emulator)},
+  external:['/assets/app.js'], define:{DAYFOLIO_EMULATOR:String(emulator), DAYFOLIO_TEST_FIRESTORE_PORT:String(testFirestorePort)},
   legalComments:'eof'
 });
 

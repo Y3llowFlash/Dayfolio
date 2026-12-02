@@ -148,3 +148,54 @@ test('oversized files are rejected before reading', async () => {
   assert.equal(read,false); assert.match(message,/10 MiB/);
   assert.equal(online.initial().label,'original');
 });
+
+test('plan confirmation compares the base and submits check-in and selected dates in a single guarded save', async () => {
+  const h = harness();
+  h.auth({uid:'a'}); h.pending[0].resolve(snapshot(2,'original')); await settle();
+  const base = online.initial();
+  const next = {...base, checkins:{today:{energyPercent:40}}, tasks:[{id:'move',date:'tomorrow'},{id:'keep',date:'today'}]};
+  assert.equal(online.savePlan(workspace('outdated'),next),false);
+  assert.equal(online.savePlan(base,next),true);
+  assert.equal(online.savePlan(base,next),false);
+  await new Promise(resolve => setTimeout(resolve,400));
+  assert.deepEqual(h.writes,[{uid:'a',version:2,data:next}]);
+  h.auth(null);
+  assert.equal(online.savePlan(next,base),false);
+});
+
+test('offline plan conflict preserves an export and requires reviewing the newer schedule', async () => {
+  const h = harness();
+  h.auth({uid:'a'}); h.pending[0].resolve(snapshot(1,'original')); await settle();
+  navigator.onLine = false;
+  assert.equal(online.savePlan(online.initial(),workspace('local plan')),true);
+  navigator.onLine = true;
+  window.dispatchEvent(new Event('online'));
+  h.pending[1].resolve(snapshot(2,'concurrent change')); await settle();
+  assert.ok(h.panel.all().some(el => el.textContent === 'Export unsaved copy'));
+  assert.ok(!h.panel.all().some(el => el.textContent === 'Keep my edits'));
+  assert.equal(online.savePlan(online.initial(),workspace('another plan')),false);
+  h.click('Use cloud copy');
+  assert.equal(online.initial().label,'concurrent change');
+  assert.equal(h.writes.length,0);
+  assert.equal(online.savePlan(online.initial(),workspace('reviewed again')),true);
+  await new Promise(resolve => setTimeout(resolve,400));
+  assert.deepEqual(h.writes,[{uid:'a',version:2,data:workspace('reviewed again')}]);
+  h.auth(null);
+});
+
+test('rejected transaction cannot replay a plan or edits based on that plan over a newer revision', async () => {
+  const h=harness();
+  h.auth({uid:'a'}); h.pending[0].resolve(snapshot(3,'initial')); await settle();
+  let rejectWrite;
+  h.client.saveWorkspace = () => new Promise((_,reject) => { rejectWrite=reject; });
+  assert.equal(online.savePlan(online.initial(),workspace('confirmed plan')),true);
+  await new Promise(resolve => setTimeout(resolve,400));
+  online.save(workspace('confirmed plan and ordinary edit'));
+  rejectWrite(Object.assign(new Error('stale'),{code:'cloud/conflict'}));
+  await settle();
+  h.pending[1].resolve(snapshot(4,'remote')); await settle();
+  assert.ok(!h.panel.all().some(el => el.textContent === 'Keep my edits'));
+  h.click('Use cloud copy');
+  assert.equal(online.initial().label,'remote');
+  h.auth(null);
+});

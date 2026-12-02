@@ -113,7 +113,11 @@ async function device(t) {
     };
     const text = () => evalPage(() => document.body.innerText);
     const contains = label => until(label, async () => (await text()).includes(label));
-    return { evalPage, click, button, contains, text, navigate: url => send('Page.navigate', { url }) };
+    async function setOffline(offline) {
+      await send('Network.enable');
+      await send('Network.emulateNetworkConditions', {offline,latency:0,downloadThroughput:-1,uploadThroughput:-1});
+    }
+    return { evalPage, click, button, contains, text, setOffline, navigate: url => send('Page.navigate', { url }) };
   }
   const page = await attach(t => t.type === 'page' && t.url === 'about:blank');
   async function chooseGoogle(email) {
@@ -154,14 +158,15 @@ test('hosted Google sign-in, device sync, switching, legacy import and deletion'
     await page.contains('Up to date');
   }
   async function tasks(page) { await page.click('[data-nav="tasks"]'); }
-  async function addTask(page, title) {
+  async function addTask(page, title, requiredEnergy = 60) {
     await page.click('[data-fs="new-task"]');
-    await page.evalPage(title => {
+    await page.evalPage((title, requirement) => {
       const form = document.querySelector('#fs-editor');
       form.elements.title.value = title;
+      form.elements.requiredEnergy.value = requirement;
       if (!form.checkValidity()) throw Error('Invalid test task');
       form.requestSubmit();
-    }, title);
+    }, title, requiredEnergy);
   }
   await alice.navigate(origin + '/');
   await alice.click('a[href="/privacy/"]');
@@ -184,6 +189,74 @@ test('hosted Google sign-in, device sync, switching, legacy import and deletion'
   await tablet.contains(title);
   await addTask(tablet, 'Second device live update');
   await alice.contains('Second device live update');
+  // Query only this synthetic account's emulator document to count committed revisions.
+  const uid = await alice.evalPage(() => {
+    const key = Object.keys(sessionStorage).find(key => key.startsWith('firebase:authUser:'));
+    return JSON.parse(sessionStorage.getItem(key)).uid;
+  });
+  const record = async () => {
+    const url = 'http://127.0.0.1:' + Number(process.env.DAYFOLIO_TEST_FIRESTORE_PORT || 8080) + '/v1/projects/demo-dayfolio/databases/(default)/documents/workspaces/' + encodeURIComponent(uid);
+    const response = await fetch(url,{headers:{Authorization:'Bearer owner'}});
+    assert.equal(response.status,200);
+    const {fields} = await response.json();
+    return {version:Number(fields.version.integerValue),workspace:JSON.parse(fields.payload.stringValue)};
+  };
+  async function previewRest() {
+    await alice.evalPage(() => document.querySelector('#today-energy').dispatchEvent(
+      new KeyboardEvent('keydown',{key:'Home',bubbles:true})));
+    await until('0% energy preview', () => alice.evalPage(() => document.querySelector('#today-energy').getAttribute('aria-valuenow') === '0'));
+  }
+  await alice.click('[data-nav="daily"]');
+  const before = await record();
+  await previewRest();
+  await alice.click('[data-action="cancel-energy"]');
+  await delay(450);
+  assert.deepEqual(await record(),before);
+  await previewRest();
+  await alice.click('#review-plan');
+  await until('review open', () => alice.evalPage(() => !!document.querySelector('#popup[open] #proposal-form')));
+  await addTask(tablet,'Cross-device edit during preview');
+  await until('remote edit invalidated open review', () => alice.evalPage(() => !document.querySelector('#popup[open] #proposal-form')));
+  const updated = await record();
+  assert.equal(updated.version,before.version+1);
+  assert.deepEqual(updated.workspace.checkins,before.workspace.checkins);
+  await previewRest();
+  await alice.click('#review-plan');
+  await alice.evalPage(() => {
+    const choices = [...document.querySelectorAll('#proposal-form input[name="moves"]')];
+    if (choices.length < 2) throw Error('Expected at least two proposed moves');
+    for (const box of choices.slice(1)) box.click();
+    const button = document.querySelector('#confirm-moves');
+    button.click();
+    button.click();
+  });
+  await until('atomic energy write',async () => (await record()).version > updated.version);
+  await alice.contains('Up to date');
+  await delay(450);
+  const committed = await record();
+  assert.equal(committed.version,updated.version+1);
+  const priorDates = new Map(updated.workspace.tasks.map(task => [task.id,task.date]));
+  assert.equal(committed.workspace.tasks.filter(task => task.date !== priorDates.get(task.id)).length,1);
+  assert.ok(Object.values(committed.workspace.checkins).some(entry => entry.energyPercent === 0));
+  await alice.setOffline(true);
+  await alice.contains('Offline');
+  await alice.evalPage(() => document.querySelector('#today-energy').dispatchEvent(
+    new KeyboardEvent('keydown',{key:'End',bubbles:true})));
+  await alice.click('[data-action="confirm-energy"]');
+  await alice.contains('Offline · edits in memory only');
+  await addTask(tablet,'Concurrent change while first device offline');
+  const newer = await until('second device committed',async () => {
+    const snapshot = await record();
+    return snapshot.version > committed.version && snapshot;
+  });
+  await alice.setOffline(false);
+  await alice.contains('Open the cloud copy and review your plan again.');
+  assert.ok(!(await alice.text()).includes('Keep my edits'));
+  await alice.evalPage(() => { window.confirm = () => true; });
+  await alice.button('Use cloud copy');
+  await alice.contains('Up to date');
+  await delay(450);
+  assert.deepEqual(await record(),newer);
   assert.equal(await alice.evalPage(key => localStorage.getItem(key), legacyKey), legacy);
   await alice.navigate(origin + '/demo/');
   await alice.contains('Fictional workspace');
