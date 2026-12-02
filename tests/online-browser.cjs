@@ -258,8 +258,20 @@ test('hosted Google sign-in, device sync, switching, legacy import and deletion'
   await delay(450);
   assert.deepEqual(await record(),newer);
   assert.equal(await alice.evalPage(key => localStorage.getItem(key), legacyKey), legacy);
-  await alice.navigate(origin + '/demo/');
+  await alice.navigate(origin + '/');
+  await until('interactive landing energy picker', () => alice.evalPage(() =>
+    document.getElementById('energy')?.hasAttribute('aria-valuetext')));
+  await alice.evalPage(()=>{
+    const slider=document.getElementById('energy');
+    slider.value='15';
+    slider.dispatchEvent(new Event('input',{bubbles:true}));
+  });
+  assert.ok(await alice.evalPage(()=>[...document.querySelectorAll('a[href^="/demo/"]')].every(link=>link.hash==='#energy=15')));
+  await alice.click('[data-demo-entry]');
   await alice.contains('Fictional workspace');
+  assert.equal(await alice.evalPage(()=>document.getElementById('today-energy').getAttribute('aria-valuenow')),'15');
+  await alice.click('[data-action="cancel-energy"]');
+  assert.equal(await alice.evalPage(()=>document.getElementById('today-energy').getAttribute('aria-valuenow')),'50');
   await tasks(alice);
   await alice.contains('Letter the herb markers');
   assert.ok(!(await alice.text()).includes(title));

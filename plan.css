@@ -66,3 +66,15 @@
 }
 
 .wa-energy-control{display:grid;gap:.25rem;margin:.5rem 0;color:var(--muted);font-size:.9rem}.wa-energy-control input{width:100%;min-height:32px;accent-color:var(--accent)}
+
+.wa-row .wa-date{display:grid;grid-template-columns:auto 1fr;align-items:baseline;row-gap:5px}
+.wa-date .wa-load{grid-column:1/-1;display:flex;align-items:center;gap:5px;font:500 11px/1.2 var(--sans);letter-spacing:0;color:var(--muted);font-variant-numeric:tabular-nums}
+.wa-load i{width:26px;height:3px;display:block;background:linear-gradient(to right,var(--accent) var(--fill),var(--line) var(--fill))}
+.wa-load b{font-weight:inherit}
+.wa-load.wa-over b{text-decoration:underline dotted;text-underline-offset:2px}
+@media(max-width:670px){
+ .wa-week .wa-row .wa-date{display:flex;flex-direction:column;align-items:center;gap:2px}
+ .wa-week .wa-date>small{order:-1}
+ .wa-week .wa-load{flex-direction:column;gap:4px;margin-top:3px}
+ .wa-week .wa-load i{width:20px}
+}

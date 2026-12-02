@@ -60,3 +60,9 @@
 }
 .fs-field-note { align-self:center; color:var(--muted); font-size:.85rem; line-height:1.5; }
 .fs-form-group .fs-field-note { margin:.5rem 0 0; }
+
+.fs-options>summary{padding:8px 0}
+.fs-options:not([open]){border-bottom:1px solid var(--line)}
+.project-task-day{margin:17px 0 3px;font:500 .84rem/1.4 var(--sans);color:var(--muted)}
+.project-appointment{color:var(--muted);font-size:.78rem}
+.project-load{display:block;margin-top:2px;color:var(--muted);font-size:.78rem;font-weight:400}

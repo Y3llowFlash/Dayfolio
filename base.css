@@ -135,3 +135,17 @@ button,input,select,textarea,summary{touch-action:manipulation}
 @media(max-width:420px){dialog{padding:0 16px 16px}.form-grid{gap:11px}.agenda-meta{gap:6px}.task-title{font-size:.95rem}.foot{font-size:.77rem}}
 @media(prefers-reduced-motion:reduce){*,*:before,*:after{scroll-behavior:auto!important;transition:none!important}}
 .foot,.foot>div,.modal-head{display:flex;align-items:center}.foot,.modal-head{justify-content:space-between}
+.modal-head #close-modal{width:40px;height:40px;flex:none;color:var(--ink);background:var(--paper);border:1px solid var(--line)}
+.modal-head h2:focus{outline:none}
+dialog[open]:has(#proposal-form){display:flex;flex-direction:column;padding-bottom:0;overflow:hidden}
+dialog:has(#proposal-form) #modal-body,#proposal-form{display:flex;flex-direction:column;min-height:0}
+.review-choices{overflow:auto;overscroll-behavior:contain;scrollbar-gutter:stable;padding-right:5px}
+.review-choices h3{font:500 1.25rem/1.2 var(--serif);margin:0 0 6px}
+.review-choices section+section{margin-top:15px}
+.review-choices .warn-list{margin:4px 0}
+#proposal-form .form-actions{flex:none;margin:0;padding:12px 0;background:var(--surface)}
+.review-alternatives .review-row{background:var(--paper);padding:9px 12px;border:1px solid var(--line);border-radius:4px}
+@media(max-height:460px){
+  dialog[open]:has(#proposal-form){display:block;overflow:auto}
+  .review-choices{overflow:visible}
+}

@@ -180,9 +180,15 @@ async function run() {
 
     const theme = () => evaluate(() => document.documentElement.dataset.theme);
     const initialTheme = await theme();
+    await evaluate(()=>{
+      window.listBeforeTheme=document.querySelector('#workspace').firstElementChild;
+      window.navBeforeTheme=document.querySelector('#main-nav').firstElementChild;
+    });
     await click('#theme-toggle');
     const changedTheme = await theme();
     assert.notEqual(changedTheme, initialTheme);
+    assert.ok(await evaluate(()=>window.listBeforeTheme===document.querySelector('#workspace').firstElementChild &&
+      window.navBeforeTheme===document.querySelector('#main-nav').firstElementChild), 'Theme changes should preserve the open view and navigation');
     await reload();
     assert.equal(await theme(), changedTheme);
     await testAnchorsAndSamples();
@@ -314,6 +320,7 @@ async function run() {
     assert.deepEqual(await state(),before);
     await click('#review-plan');
     await click('#proposal-form input[name="lighter"]');
+    assert.match(await evaluate(()=>document.querySelector('#confirm-moves').textContent), /1 new task/);
     await save('#proposal-form');
     const saved = await state();
     assert.equal(saved.checkins[original.date].energyPercent,0);

@@ -8,7 +8,8 @@ const appId = '1:496922899389:web:c870972cc675b85ff598d4';
 const base = new URL(process.argv[2] || 'https://dayfolio.web.app');
 const local = ['localhost', '127.0.0.1', '[::1]'].includes(base.hostname);
 const production = ['https://dayfolio.web.app', 'https://dayfolio.firebaseapp.com'].includes(base.origin);
-assert((production || (local && base.protocol === 'http:')) && base.href === base.origin + '/',
+const preview = /^https:\/\/dayfolio--phase-2e-[a-z0-9-]+\.web\.app$/.test(base.origin);
+assert((production || preview || (local && base.protocol === 'http:')) && base.href === base.origin + '/',
   'Choose the Dayfolio production origin or an HTTP loopback origin without a path, credentials or query.');
 
 const redirects = new Set([301, 302, 303, 307, 308]);
@@ -39,8 +40,12 @@ function headerChecks(res, path) {
   const directive = key => csp.split(';').map(v=>v.trim().split(/\s+/)).find(([name])=>name === key)?.slice(1);
   assert.deepEqual(directive('frame-ancestors'), ["'none'"], path + ' must block framing');
   assert.deepEqual(directive('object-src'), ["'none'"], path + ' must disable embedded objects');
-  assert.deepEqual(new Set(directive('script-src')), new Set(["'self'", 'https://apis.google.com', 'https://www.gstatic.com']),
+  assert.deepEqual(new Set(directive('script-src')), new Set(preview ? ["'self'"] : ["'self'", 'https://apis.google.com', 'https://www.gstatic.com']),
     path + ' must limit scripts to the expected hosts');
+  if (preview) {
+    assert.deepEqual(directive('connect-src'), ["'none'"], 'The design preview must not connect to cloud accounts');
+    assert.match(res.headers.get('x-robots-tag') || '', /\bnoindex\b/i);
+  }
   assert.equal(res.headers.get('referrer-policy'), 'strict-origin-when-cross-origin', path + ' referrer policy');
   assert.equal(res.headers.get('cross-origin-opener-policy'), 'same-origin-allow-popups', path + ' sign-in popup policy');
   assert.equal(res.headers.get('x-frame-options')?.toLowerCase(), 'deny', path + ' must deny framing');
@@ -75,10 +80,18 @@ const landing = pages.get('/');
 for (const route of ['/app/', '/demo/', '/privacy/']) assert(landing.includes('href="' + route + '"'), 'Landing link missing ' + route);
 assert.match(pages.get('/privacy/'), /<h1>Privacy<\/h1>/);
 const account = pages.get('/app/');
-assert.match(account, /data-mode="account"/);
-assert.match(account, /<[^>]*\bid="dayfolio-planner"[^>]*\bhidden\b[^>]*>/);
-assert.match(account, /id="dayfolio-account"/);
-assert.match(account, /src="\/assets\/start\.js"/);
+if (preview) {
+  assert.match(account, /<h1>Design preview<\/h1>/);
+  assert.doesNotMatch(account, /<script\b/i);
+  const {res} = await get('/assets/start.js');
+  assert.equal(res.status, 404, 'The preview must exclude the account bundle');
+  await res.body?.cancel();
+} else {
+  assert.match(account, /data-mode="account"/);
+  assert.match(account, /<[^>]*\bid="dayfolio-planner"[^>]*\bhidden\b[^>]*>/);
+  assert.match(account, /id="dayfolio-account"/);
+  assert.match(account, /src="\/assets\/start\.js"/);
+}
 const demo = pages.get('/demo/');
 assert.match(demo, /data-mode="demo"/);
 assert.match(demo, /src="\/assets\/demo\.js"/);
@@ -128,4 +141,4 @@ if (production) {
     'Expected a Firestore rules denial for the anonymous synthetic document');
 }
 console.log('Verified four pages, route aliases, response headers, public assets, fonts and source exclusions.' +
-  (production ? ' Verified Dayfolio Firebase configuration and anonymous Firestore denial.' : ' Local mode skipped production Firebase checks.'));
+  (preview ? ' Verified guest-only design preview and blocked cloud connections.' : production ? ' Verified Dayfolio Firebase configuration and anonymous Firestore denial.' : ' Local mode skipped production Firebase checks.'));

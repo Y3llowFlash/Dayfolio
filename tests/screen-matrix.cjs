@@ -279,13 +279,20 @@ async function run() {
     await evaluate(key=>{
       const model=JSON.parse(localStorage.getItem(key)),date=FolioEngine.today();
       const task={area:'Studio',date,due:'',mental:1,creative:1,priority:'medium',done:false,duration:20};
-      model.settings={available:120,recovery:0,daysOff:[],offDates:[],futureEnergyPercent:100};
-      model.checkins={[date]:{available:120,recovery:0,energyPercent:100,mental:5,creative:5}};
+      model.settings={available:120,recovery:0,daysOff:[],offDates:Array.from({length:6},(_,i)=>FolioEngine.addDays(date,i+1)),futureEnergyPercent:100};
+      model.checkins={[date]:{available:120,recovery:0,energyPercent:40,mental:5,creative:5}};
       model.tasks=[{...task,id:'simple',title:'Simple',requiredEnergy:15},{...task,id:'deep',title:'Deep',requiredEnergy:85},
         {...task,id:'fixed',title:'Appointment',fixed:true,appointmentTime:'09:00'}];
       localStorage.setItem(key,JSON.stringify(model));
     },storageKey);
     await send('Page.navigate',{url:'about:blank'});await send('Page.navigate',{url});await waitFor('.at-card');
+    await send('Emulation.setDeviceMetricsOverride',{width:320,height:844,deviceScaleFactor:1,mobile:true});
+    await click('[data-preview-board]');
+    assert(await evaluate(()=>[...document.querySelectorAll('.at-review button')].every(b=>{
+      const r=b.getBoundingClientRect();return r.left>=0 && r.right<=document.documentElement.clientWidth;
+    })), 'Every mobile review button fits within the 320px content viewport');
+    await click('[data-action="cancel-energy"]');
+    await send('Emulation.setDeviceMetricsOverride',{width:1280,height:850,deviceScaleFactor:1,mobile:false});
     const result=await evaluate(key=>{
       const $=s=>document.querySelector(s),dial=$('#today-energy');
       const deep=$('.at-card[data-task="deep"]'),fixed=$('.at-card[data-task="fixed"]');
@@ -294,6 +301,14 @@ async function run() {
         for (const key of ['Home',...Array(Math.floor(n/10)).fill('PageUp'),...Array(n%10).fill('ArrowRight')])
           dial.dispatchEvent(new KeyboardEvent('keydown',{key,bubbles:true}));
       }
+      const toggle=$('[data-preview-board]');
+      const wasSaved=!toggle.hidden && $('[data-board-state]').textContent==='Saved dates' && !$('.at-incoming');
+      toggle.click();
+      const lastDay=FolioEngine.addDays(today,7);
+      const lastLabel=new Intl.DateTimeFormat('en-GB',{weekday:'short',day:'numeric',month:'short'}).format(new Date(lastDay+'T12:00:00'));
+      const sameEnergyPreview=dial.ariaValueNow==='40' && !!$('.at-incoming') &&
+        $('[data-board-state]').textContent==='Preview dates' && $('[data-range]').textContent.endsWith(lastLabel);
+      $('[data-action="cancel-energy"]').click();
       const cases=[];
       for (const n of [0,15,40,50,85,100,40]) {
         set(n);
@@ -301,13 +316,47 @@ async function run() {
           deep.closest('[data-column]')?.dataset.column!==today, fixed.closest('[data-column]').dataset.column===today]);
       }
       const animated=deep.getAnimations().length>0;
+      const report=$('[data-destinations]').textContent;
+      const initialHeight=$('.at-week').getBoundingClientRect().top;
+      const startY=$('[data-action="confirm-energy"]').getBoundingClientRect().top;
+      for(const key of ['End','Home','End','Home','End','Home'])
+        dial.dispatchEvent(new KeyboardEvent('keydown',{key,bubbles:true}));
+      const stack=[deep,$('[data-energy-label]'),$('[data-recommendations]')].map(node=>
+        node.getAnimations().filter(effect=>!(effect instanceof CSSTransition)).length);
+      const stableLayout=Math.abs($('.at-week').getBoundingClientRect().top-initialHeight)<=1 &&
+        Math.abs($('[data-action="confirm-energy"]').getBoundingClientRect().top-startY)<=1;
       $('[data-action="cancel-energy"]').click();
-      return {cases,animated,cancelled:deep.closest('[data-column]').dataset.column===today,
+      return {cases,wasSaved,sameEnergyPreview,animated,stack,report,stableLayout,cancelled:deep.closest('[data-column]').dataset.column===today,
         stable:deep===$('.at-card[data-task="deep"]') && dial===$('#today-energy'), untouched:localStorage.getItem(key)===saved,
         unique:new Set([...document.querySelectorAll('.at-card')].map(e=>e.dataset.task)).size===document.querySelectorAll('.at-card').length};
     },storageKey);
     assert.deepEqual(result.cases,[0,15,40,50,85,100,40].map(n=>[n,n>=15,n>=85,n<85,true]));
+    assert(result.wasSaved && result.sameEnergyPreview,'Saved dates and unchanged-energy previews must be distinct, with the full range');
+    assert(result.stack.every(count=>count<=1),'Interrupted animations must not accumulate on a node');
+    assert.match(result.report,/\+1/);
+    assert(result.stableLayout,'The live week and confirmation should stay in place');
     assert(result.animated && result.cancelled && result.stable && result.untouched && result.unique);
+    const interruption=await evaluate(async()=>{
+      const dial=document.querySelector('#today-energy'),card=document.querySelector('.at-card[data-task="deep"]');
+      document.querySelector('.at-board-scroll').scrollIntoView({block:'center'});
+      const press=key=>dial.dispatchEvent(new KeyboardEvent('keydown',{key,bubbles:true}));
+      press('Home');
+      await new Promise(r=>setTimeout(r,60));
+      const measure=fn=>{
+        const from=card.getBoundingClientRect();fn();
+        const to=card.getBoundingClientRect();
+        return Math.hypot(to.left-from.left,to.top-from.top);
+      };
+      const regrab=measure(()=>press('End'));
+      await new Promise(r=>setTimeout(r,40));
+      press('Home');
+      await new Promise(r=>setTimeout(r,40));
+      const cancel=measure(()=>document.querySelector('[data-action="cancel-energy"]').click());
+      return {regrab,cancel,percent:dial.ariaValueNow,label:document.querySelector('[data-board-state]').textContent};
+    });
+    assert(interruption.regrab<2 && interruption.cancel<2,'Redirecting a moving card should preserve its current screen position: '+JSON.stringify(interruption));
+    assert.equal(interruption.percent,'40');
+    assert.equal(interruption.label,'Saved dates');
   }
 
   async function testPartialAndImpossible() {

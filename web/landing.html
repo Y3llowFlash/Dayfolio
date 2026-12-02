@@ -12,7 +12,7 @@
 <a class="skip" href="#content">Skip to content</a>
 <header class="public-header"><nav class="public-nav" aria-label="Main navigation">
 <a class="public-brand" href="/"><span class="book-sign" aria-hidden="true"></span>Dayfolio</a>
-<div><a href="/demo/">Guest demo</a><a class="nav-app" href="/app/">Open workspace <span aria-hidden="true">↗</span></a></div>
+<div><a href="/demo/" data-demo-entry>Guest demo</a><a class="nav-app" href="/app/">Open workspace <span aria-hidden="true">↗</span></a></div>
 </nav></header>
 <main id="content" class="public-main">
 <section class="hero">
@@ -20,7 +20,7 @@
 <p class="kicker">An energy-aware planner</p>
 <h1>Plan the day<br>you <em>have.</em></h1>
 <p class="hero-intro">Make a little room for recovery. Dayfolio fits your tasks around the time and energy you have today.</p>
-<div class="hero-actions"><a class="public-button" href="/app/">Open your workspace <span aria-hidden="true">↗</span></a><a class="public-text-link" href="/demo/">Try the guest demo <span aria-hidden="true">→</span></a></div>
+<div class="hero-actions"><a class="public-button" href="/demo/" data-demo-entry>Try the guest demo <span aria-hidden="true">→</span></a><a class="public-text-link" href="/app/">Open your workspace</a></div>
 </div>
 <section class="ledger-preview" aria-labelledby="preview-title">
 <div class="ledger-top"><p class="kicker">Daily check-in</p><span aria-hidden="true" class="sun-sign">☼</span></div>
@@ -30,9 +30,8 @@
 <div class="range-ends"><span>Rest</span><span>Full</span></div>
 <p id="energy-help">Adjust your energy to see which tasks fit.</p>
 <div class="capacity-rows">
-<div><span>Available after recovery</span><span>2 hours</span></div>
-<div><span>Highest eligible requirement</span><output id="threshold" for="energy">50%</output></div>
 <div class="total-row"><span>Suggested action</span><output id="capacity" for="energy" aria-live="polite">Sort the specimen notes</output></div>
+<div class="preview-next"><output id="example-time" for="energy">20 min · Learning</output><a href="/demo/" data-demo-entry>See this day <span aria-hidden="true">→</span></a></div>
 </div>
 </section>
 </section>
@@ -42,5 +41,5 @@
 <article><h2>Keep the bigger picture</h2><p>Link tasks to goals and projects so the next small step has a place.</p></article>
 </section>
 </main>
-<footer class="public-footer"><a class="public-brand" href="/">Dayfolio</a><div><a href="/demo/">Guest demo</a><a href="/privacy/">Privacy</a></div></footer>
+<footer class="public-footer"><a class="public-brand" href="/">Dayfolio</a><div><a href="/demo/" data-demo-entry>Guest demo</a><a href="/privacy/">Privacy</a></div></footer>
 </body></html>

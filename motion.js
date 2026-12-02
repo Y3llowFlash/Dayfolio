@@ -2,15 +2,21 @@
   'use strict';
   const preference = matchMedia('(prefers-reduced-motion: reduce)');
   const find = selector => document.querySelector(selector);
-  const active = new Set();
+  const active = new Map();
+  function stop(node) {
+    active.get(node)?.cancel();
+    active.delete(node);
+  }
   function animate(node, frames, duration = 170) {
     if (!node || preference.matches || !node.animate) return;
+    stop(node);
     const effect = node.animate(frames, {duration, easing:'cubic-bezier(.2,.7,.3,1)'});
-    active.add(effect);
-    effect.finished.then(() => active.delete(effect), () => active.delete(effect));
+    active.set(node,effect);
+    const release=()=>{if(active.get(node)===effect)active.delete(node);};
+    effect.finished.then(release,release);
   }
   preference.addEventListener('change', () => {
-    if (preference.matches) for (const effect of active) effect.cancel();
+    if (preference.matches) for (const node of active.keys()) stop(node);
   });
   const reveal = (node, x = 0, y = 3) => animate(node, [
     {opacity:.65, translate:x + 'px ' + y + 'px'}, {opacity:1, translate:'0 0'}
@@ -57,5 +63,5 @@
       });
     });
   }, true);
-  globalThis.FolioMotion = {snapshot, finish, animate, reveal};
+  globalThis.FolioMotion = {snapshot, finish, animate, reveal, stop};
 })();

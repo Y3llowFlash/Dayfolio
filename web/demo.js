@@ -50,10 +50,10 @@
     bar.id = 'guest-banner';
     bar.setAttribute('aria-label','Guest demo');
     const text = document.createElement('span');
-    text.textContent = 'Guest demo · Fictional workspace. Changes reset on reload.';
+    text.textContent = 'Fictional workspace · resets on reload';
     const link = document.createElement('a');
     link.href = '/app/';
-    link.textContent = 'Open your workspace';
+    link.textContent = document.documentElement.hasAttribute('data-design-preview') ? 'About this preview' : 'Open your workspace';
     bar.append(text,link);
     const mast = document.querySelector('.mast');
     if (mast) mast.before(bar);

@@ -96,11 +96,28 @@
     const dlg=$('#popup');
     $('#modal-title').textContent=title;
     $('#modal-body').innerHTML=html;
-    if(!dlg.open){returnFocus=document.activeElement;dlg.showModal();}
+    if(!dlg.open){
+      returnFocus={node:document.activeElement,view};
+      dlg.showModal();
+    }
     dlg.scrollTop=0;
-    (dlg.querySelector('input:not([type=checkbox]),select,textarea')||$('#close-modal')).focus({preventScroll:true});
+    (dlg.querySelector('#proposal-form') ? $('#modal-title') :
+      dlg.querySelector('input:not([type=checkbox]),select,textarea')||$('#close-modal')).focus({preventScroll:true});
   }
-  $('#popup').addEventListener('close',()=>{if(returnFocus?.isConnected)returnFocus.focus({preventScroll:true});returnFocus=null;});
+  $('#popup').addEventListener('close',()=>{
+    if($('#popup').open)return;
+    const opener=returnFocus;
+    returnFocus=null;
+    if(!state || opener?.view!==view)return;
+    let target=opener.node;
+    if(!target?.isConnected || target===document.body){
+      const action=target?.dataset.action;
+      target=target?.id ? document.getElementById(target.id) : null;
+      if(!target && action)target=$('#workspace [data-action="'+CSS.escape(action)+'"]');
+      if(!target || target.disabled)target=$('#workspace');
+    }
+    target.focus({preventScroll:true});
+  });
   function save(){
     lastConfirmedState=null;
     if (guest) return true;
@@ -271,16 +288,21 @@
       return '<label class="review-row"><input type="checkbox" name="moves" value="'+i+'" checked><span><strong>'+esc(task.title)+'</strong><span class="review-dates">'+esc(briefDate(m.from))+icons('right',12)+esc(briefDate(m.to))+'</span><small>'+esc(m.reason)+' '+task.duration+' min.'+esc(anchorNote)+'</small></span></label>';
     }).join('');
     const small=lighter.map((l,i)=>'<label class="review-row"><input type="checkbox" name="lighter" value="'+i+'"><span><strong>'+esc(l.title)+'</strong><small>'+l.duration+' min · '+l.requiredEnergy+'% energy · Alternative to '+esc(tasks.get(l.id).title)+'</small></span></label>').join('');
+    const alternatives=small ? '<section class="review-alternatives"><h3>Optional lighter actions</h3><p class="dialog-intro">Add a small task for today. The original stays open.</p>'+small+'</section>' : '';
+    const decisions=warnings.length ? '<section><h3>Needs your decision</h3><ul class="warn-list">'+warnings.map(w=>'<li>'+esc(w)+'</li>').join('')+'</ul></section>' : '';
     modal('Review your '+proposal.energyPercent+'% plan','<p class="dialog-intro">'+
       (moves.length?'Select the moves to make. Unchecked tasks keep their confirmed dates.':'Your check-in can be confirmed without moving any tasks.')+
-      '</p><form id="proposal-form">'+rows+(small?'<h3>Optional lighter actions</h3><p>Each creates a separate task for this day. The original stays open.</p>'+small:'')+
-      (warnings.length?'<h3>Needs your decision</h3><ul class="warn-list">'+warnings.map(w=>'<li>'+esc(w)+'</li>').join('')+'</ul>':'')+
+      '</p><form id="proposal-form"><div class="review-choices">'+decisions+alternatives+
+      (rows?'<section><h3>Proposed moves</h3>'+rows+'</section>':'')+'</div>'+
       '<div class="form-actions"><button type="button" class="btn" data-action="discard-review">Cancel</button><button type="submit" class="btn btn-primary" id="confirm-moves">Confirm</button></div></form>');
     const form=$('#proposal-form');
     const ids=(name,list)=>new FormData(form).getAll(name).map(index=>list[Number(index)].id);
     const setCount=()=>{
       const n=ids('moves',moves).length;
-      $('#confirm-moves').textContent='Confirm '+proposal.energyPercent+'% · '+n+' '+(n===1?'move':'moves');
+      const added=ids('lighter',lighter).length;
+      const changes=[n+' '+(n===1?'move':'moves')];
+      if(added)changes.push(added+' new '+(added===1?'task':'tasks'));
+      $('#confirm-moves').textContent='Confirm '+proposal.energyPercent+'% · '+changes.join(' + ');
     };
     setCount();form.onchange=setCount;
     let submitted=false;
@@ -334,6 +356,17 @@
     modal('Earlier work', '<p class="dialog-intro">Open an earlier day to review its remaining tasks and possible moves.</p>'+
       [...new Set(old.map(t=>t.date))].map(day=>'<button type="button" class="prior-day" data-day="'+day+'"><strong>'+briefDate(day)+'</strong><span>'+esc(old.filter(t=>t.date===day).map(t=>t.title).join(' · '))+'</span>'+icons('right',14)+'</button>').join(''));
   }
+  function applyTheme(){
+    const dark=state.theme==='dark';
+    document.documentElement.dataset.theme=dark?'dark':'sepia';
+    const theme=$('#theme-toggle'), label=dark?'Use sepia mode':'Use dark mode';
+    if(theme.title!==label){
+      theme.innerHTML=icons(dark?'sun':'moon',19);
+      theme.setAttribute('aria-label',label);
+      theme.title=label;
+    }
+    $('meta[name="theme-color"]').content=dark?'#1d1d1a':'#f8f1e6';
+  }
   function render(){
     const motionBefore=FolioMotion.snapshot();
     const context=ctx();
@@ -341,14 +374,17 @@
     if(!prior || prior.date!==date || prior.focusId!==focusId){
       history.replaceState(routeSnapshot(),'');
     }
-    document.documentElement.dataset.theme=state.theme||'sepia';
+    applyTheme();
     document.title='Dayfolio · '+views[view];
-    const dark=state.theme==='dark';
-    const theme=$('#theme-toggle');theme.innerHTML=icons(dark?'sun':'moon',19);
-    theme.setAttribute('aria-label',dark?'Use sepia mode':'Use dark mode');theme.title=theme.getAttribute('aria-label');
-    const settings=$('[data-nav=settings]');settings.innerHTML=icons('settings',19);
+    const settings=$('[data-nav=settings]');
+    if(!settings.firstChild)settings.innerHTML=icons('settings',19);
     if(view==='settings')settings.setAttribute('aria-current','page');else settings.removeAttribute('aria-current');
-    $('#main-nav').innerHTML=primaryViews.map(id=>'<button type="button" class="nav-item" data-nav="'+id+'" '+(view===id?'aria-current="page"':'')+'>'+views[id]+'</button>').join('');
+    const nav=$('#main-nav');
+    if(!nav.firstChild)nav.innerHTML=primaryViews.map(id=>'<button type="button" class="nav-item" data-nav="'+id+'">'+views[id]+'</button>').join('');
+    for(const item of nav.children){
+      if(view===item.dataset.nav)item.setAttribute('aria-current','page');
+      else item.removeAttribute('aria-current');
+    }
     const modules={daily:globalThis.FolioToday,planner:globalThis.FolioPlan,focus:globalThis.FolioFocus,projects:globalThis.FolioProjects};
     const module=modules[view];
     const page=module?module.screen(context):sections[view](context);
@@ -360,7 +396,6 @@
     $('#save-status').textContent=guest?'Temporary demo':account?'Account workspace':readonly?'In memory only':'Saved on this device';
     $('#sample-action').hidden=account || (!guest && !state.sample);
     if (guest) $('#sample-action').textContent='Reset demo';
-    $('meta[name="theme-color"]').content=dark?'#1d1d1a':'#f8f1e6';
     FolioMotion.finish(motionBefore);
   }
   function eventClick(e){
@@ -391,7 +426,15 @@
       } else if (standalone) fresh();
       return;
     }
-    if(b.id==='theme-toggle'){state.theme=state.theme==='dark'?'sepia':'dark';save();render();return;}
+    if(b.id==='theme-toggle'){
+      const confirmed=lastConfirmedState===state;
+      state.theme=state.theme==='dark'?'sepia':'dark';
+      save();
+      if(confirmed)lastConfirmedState=state;
+      if(readonly)render();
+      else applyTheme();
+      return;
+    }
     const action=b.dataset.action;
     if(action==='confirm-energy'){confirmEnergy();return;}
     if(action==='cancel-energy' || action==='discard-review'){closeModal();cancelPreview();return;}
@@ -457,5 +500,12 @@
       render();
       if(interrupted)toast('Another device updated your workspace. Review a fresh energy preview.');
     });
-  } else render();
+  } else {
+    const startingEnergy=guest && /^#energy=(100|[1-9]?\d)$/.exec(location.hash);
+    if(startingEnergy){
+      quickEnergy=Number(startingEnergy[1]);
+      history.replaceState(null,'',location.pathname+location.search);
+    }
+    render();
+  }
 })();

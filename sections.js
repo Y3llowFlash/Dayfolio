@@ -121,10 +121,11 @@
     const area=field('Area',select('area',areas(c).map(a=>[a,a])));
     const due=field('Due date',input('due','date',isGoal?'required':''));
     const goalFields='<div class="form-grid">'+area+due+projectField+'</div>';
-    const taskFields='<div class="form-grid">'+area+
+    const taskFields='<div class="form-grid fs-capture">'+
       field('Scheduled date',input('date','date'))+
-      field('Duration (minutes)',num('duration',item.duration??30,1,1440))+due+
+      field('Duration (minutes)',num('duration',item.duration??30,1,1440))+
       field('Required energy (%)',input('requiredEnergy','number','min="0" max="100" placeholder="No minimum"'))+
+      '</div><details class="fs-form-group fs-options" '+(old?'open':'')+'><summary>Task options</summary><div class="form-grid">'+area+due+
       field('Priority',select('priority',[['low','Low'],['medium','Medium'],['high','High']]))+
       '<label class="fs-completed"><input name="done" type="checkbox" '+(item.done?'checked':'')+'> Completed</label></div>'+
       '<details class="fs-form-group" '+(item.fixed?'open':'')+'><summary>Appointment</summary><div class="form-grid">'+
@@ -141,7 +142,7 @@
       '<details class="fs-form-group"><summary>Project, goal &amp; assignment</summary><div class="form-grid">'+projectField+
       field('Linked goal',select('goalId',[['','No goal'],...c.state.goals.map(g=>[g.id,g.title])]))+
       field('Anchor',select('anchor',[['','No anchor'],...Object.entries(anchors)]))+
-      field('Assign to',input('assignee','text','maxlength="120"'))+'</div></details>';
+      field('Assign to',input('assignee','text','maxlength="120"'))+'</div></details></details>';
     const focus = old && !isGoal && runnable(old)
       ? '<button class="text-button fs-save-focus" type="submit" name="next" value="focus">Save &amp; focus</button>' : '';
     c.modal((old?'Edit ':'Add ')+kind,'<form id="fs-editor">'+title+(isGoal?goalFields:taskFields)+
@@ -157,7 +158,7 @@
       for (const name of ['lighterTitle','lighterDuration','lighterEnergy']) fields[name].required = hasLighter;
     }
     syncTaskFields();
-    f.addEventListener('invalid', e => { const details=e.target.closest('details'); if(details) details.open=true; },true);
+    f.addEventListener('invalid', e => { for(let el=e.target.parentElement;el!==f;el=el.parentElement) if(el.tagName==='DETAILS')el.open=true; },true);
     f.elements.area.onchange=()=>{
       f.elements.projectId.innerHTML=projectOptions(f.elements.area.value,f.elements.projectId.value);
     };

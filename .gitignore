@@ -1,6 +1,8 @@
 node_modules/
 dist/
 dist-emulator/
+dist-preview/
+.dayfolio-preview.json
 Dayfolio.html
 .DS_Store
 .firebase/

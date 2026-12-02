@@ -21,15 +21,20 @@
   }
   function dayInfo(c,day,planning,p){
     const outgoing=new Set(p.moves.filter(m=>m.from===day).map(m=>m.id));
-    return {day, tasks:c.state.tasks.filter(t=>t.date===day && !outgoing.has(t.id)), off:c.engine.capacity(planning,day).off,
+    return {day, tasks:c.state.tasks.filter(t=>t.date===day && !outgoing.has(t.id)), capacity:c.engine.capacity(planning,day),
       arrivals:p.moves.filter(m=>m.to===day).map(m=>c.state.tasks.find(t=>t.id===m.id)).filter(Boolean)};
   }
   function dayRow(c,day,index,planning,p){
-    const {tasks,off,arrivals}=dayInfo(c,day,planning,p),selected=day===c.date;
-    const label=[full(c,day),count(tasks.length,'task'),off?'Day off':'',arrivals.length?count(arrivals.length,'proposed move'):''].filter(Boolean).join(', ');
+    const {tasks,capacity,arrivals}=dayInfo(c,day,planning,p),selected=day===c.date;
+    const off=capacity.off;
+    const minutes=[...tasks,...arrivals].reduce((sum,t)=>sum+(t.done||String(t.assignee||'').trim()?0:t.duration),0);
+    const loadLabel=minutes+' minutes planned of '+capacity.minutes+' minutes capacity';
+    const fill=capacity.minutes?Math.min(100,Math.round(100*minutes/capacity.minutes)):minutes?100:0;
+    const label=[full(c,day),count(tasks.length,'task'),loadLabel,off?'Day off':'',arrivals.length?count(arrivals.length,'proposed move'):''].filter(Boolean).join(', ');
     return `<div class="wa-row ${selected?'wa-selected':''} ${off?'fs-off':''}" style="--at-col:${index+1}">
       <button type="button" class="wa-date ${off?'fs-off':''}" data-fs="day" data-date="${day}" aria-label="${c.esc(label)}" aria-pressed="${selected}">
-        <span>${day.slice(-2)}</span><small>${c.formatDate(day,{weekday:'short'})}</small></button>
+        <span>${day.slice(-2)}</span><small>${c.formatDate(day,{weekday:'short'})}</small>
+        <span class="wa-load ${minutes>capacity.minutes?'wa-over':''}" title="${loadLabel}" aria-hidden="true"><i style="--fill:${fill}%"></i><b>${off&&!minutes?'Off':minutes+'m'}</b></span></button>
       <div class="wa-entries">${off?'<span class="wa-rest">Day off</span>':''}
         ${tasks.map(t=>taskButton(c,t)).join('')}${arrivals.map(t=>taskButton(c,t,true)).join('')}
         ${!off&&!tasks.length&&!arrivals.length?'<span class="wa-rest">Open day</span>':''}</div></div>`;
@@ -42,7 +47,7 @@
     const cells=Array.from({length:n},(_,i)=>{
       const day=c.addDays(start,i);
       if(!day)return '<span aria-hidden="true"></span>';
-      const {tasks,off,arrivals}=dayInfo(c,day,planning,p);
+      const {tasks,capacity:{off},arrivals}=dayInfo(c,day,planning,p);
       const meta=[count(tasks.length,'task'),off?'Day off':'',arrivals.length?count(arrivals.length,'proposed move'):''].filter(Boolean).join(', ');
       return `<button class="wa-cell ${day===c.date?'wa-selected':''} ${off?'fs-off':''} ${day.slice(0,7)!==first.slice(0,7)?'wa-out':''}" data-fs="day" data-date="${day}" aria-label="${c.esc(full(c,day)+', '+meta)}" aria-pressed="${day===c.date}">
         <span>${Number(day.slice(-2))}</span><small>${tasks.length?count(tasks.length,'task'):off?'Off':''}</small>

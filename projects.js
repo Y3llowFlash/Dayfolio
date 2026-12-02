@@ -4,17 +4,38 @@
   let selection=null;
   const list=state=>state.projects||[];
   const count=(n,w)=>n+' '+w+(n===1?'':'s');
-  const projectButton=(c,p)=>'<button class="project-link" data-project-open="'+c.esc(p.id)+'" aria-pressed="'+(selection?.project===p.id)+'">'+c.esc(p.title)+'</button>';
+  function workloadByProject(tasks){
+    const totals=new Map();
+    for(const task of tasks){
+      if(task.done || !task.projectId)continue;
+      const workload=totals.get(task.projectId) || {personal:0, delegated:0};
+      if(String(task.assignee || '').trim())workload.delegated++;
+      else workload.personal++;
+      totals.set(task.projectId,workload);
+    }
+    return totals;
+  }
+  function workloadLabel(workload){
+    if(!workload)return '';
+    return [workload.personal && count(workload.personal,'open task')+' for you',
+      workload.delegated && count(workload.delegated,'delegated task')].filter(Boolean).join(' · ');
+  }
+  function projectButton(c,p,totals){
+    const label=workloadLabel(totals.get(p.id));
+    return '<button class="project-link" data-project-open="'+c.esc(p.id)+'" aria-pressed="'+(selection?.project===p.id)+'">'+c.esc(p.title)+
+      (label?'<small class="project-load">'+label+'</small>':'')+'</button>';
+  }
 
-  function contents(c,area){
+  function contents(c,area,totals){
     const projects=list(c.state).filter(p=>p.area===area);
     const unfiled=[...c.state.tasks,...c.state.goals].filter(t=>t.area===area&&!t.projectId).length;
-    return '<section class="project-area"><h2>'+c.esc(area)+'</h2>'+projects.map(p=>projectButton(c,p)).join('')+
+    return '<section class="project-area"><h2>'+c.esc(area)+'</h2>'+projects.map(p=>projectButton(c,p,totals)).join('')+
       '<button class="unfiled-link" data-project-area="'+c.esc(area)+'" aria-pressed="'+(selection?.area===area&&!selection.project)+'">Unfiled work'+(unfiled?' <span>'+unfiled+'</span>':'')+'</button></section>';
   }
 
   function screen(c){
     const projects=list(c.state);
+    const totals=workloadByProject(c.state.tasks);
     const areas=[...new Set([...c.areas,...projects.map(p=>p.area),...c.state.tasks.map(t=>t.area),...c.state.goals.map(g=>g.area)])];
     let current=projects.find(p=>p.id===selection?.project);
     if(!selection || (selection.project&&!current) || (!selection.project&&!areas.includes(selection.area))){
@@ -26,16 +47,24 @@
     const belongs=item=>current?item.projectId===current.id:item.area===area&&!item.projectId;
     const tasks=c.state.tasks.filter(belongs).sort((a,b)=>Number(a.done)-Number(b.done)||(a.date||'9999').localeCompare(b.date||'9999'));
     const goals=c.state.goals.filter(belongs);
-    const taskRows=tasks.map(t=>'<div class="project-task">'+c.taskRow(t)+(t.done||t.assignee?'':'<button class="minor-link" data-focus-task="'+c.esc(t.id)+'" aria-label="Focus on '+c.esc(t.title)+'">Focus</button>')+'</div>').join('');
+    const taskRows=tasks.map((t,i)=>{
+      const previous=tasks[i-1];
+      const startGroup=!previous || previous.date!==t.date || previous.done!==t.done;
+      const day=t.date ? c.formatDate(t.date,{weekday:'short',day:'numeric',month:'short'}) : 'Unscheduled';
+      const heading=startGroup?'<h4 class="project-task-day">'+(t.done?'Completed · ':'')+c.esc(day)+'</h4>':'';
+      const time=t.fixed?'<small class="project-appointment">Fixed'+(t.appointmentTime?' · '+c.esc(t.appointmentTime):'')+'</small>':'';
+      const focus=t.done||t.assignee?'':'<button class="minor-link" data-focus-task="'+c.esc(t.id)+'" aria-label="Focus on '+c.esc(t.title)+'">Focus</button>';
+      return heading+'<div class="project-task">'+c.taskRow(t)+time+focus+'</div>';
+    }).join('');
     const goalRows=goals.map(g=>{
       const linked=c.state.tasks.filter(t=>t.goalId===g.id);
       return '<button class="project-goal" data-project-goal="'+c.esc(g.id)+'"><strong>'+c.esc(g.title)+'</strong><span>'+linked.filter(t=>t.done).length+' of '+linked.length+' complete'+(g.due?' · Due '+c.esc(c.formatDate(g.due,{day:'numeric',month:'short',year:'numeric'})):'')+'</span></button>';
     }).join('');
     return '<section class="project-screen"><div class="page-title"><h1>Projects</h1><button class="btn btn-primary" type="button" data-project-new>New project</button></div>'+
       '<div class="project-layout"><aside class="project-index" aria-label="Projects by area"><label class="field project-mobile-select">Choose a project or area<select data-project-select>'+
-      areas.map(a=>'<optgroup label="'+c.esc(a)+'">'+projects.filter(p=>p.area===a).map(p=>'<option value="p:'+c.esc(p.id)+'" '+(p.id===current?.id?'selected':'')+'>'+c.esc(p.title)+'</option>').join('')+
+      areas.map(a=>'<optgroup label="'+c.esc(a)+'">'+projects.filter(p=>p.area===a).map(p=>'<option value="p:'+c.esc(p.id)+'" '+(p.id===current?.id?'selected':'')+'>'+[c.esc(p.title),workloadLabel(totals.get(p.id))].filter(Boolean).join(' · ')+'</option>').join('')+
         '<option value="a:'+c.esc(a)+'" '+(!current&&area===a?'selected':'')+'>Unfiled · '+c.esc(a)+'</option></optgroup>').join('')+'</select></label>'+
-      '<div class="project-desktop-index">'+areas.map(a=>contents(c,a)).join('')+'</div></aside>'+
+      '<div class="project-desktop-index">'+areas.map(a=>contents(c,a,totals)).join('')+'</div></aside>'+
       '<div class="project-page"><div class="subpage-heading"><div><span class="eyebrow">'+c.esc(area)+'</span><h2>'+c.esc(current?.title||'Unfiled work')+'</h2></div>'+
       (current?'<button type="button" class="btn btn-quiet" data-project-edit="'+c.esc(current.id)+'">Edit project</button>':'')+'</div>'+
       '<div class="collection-heading"><h3>Tasks</h3><button class="minor-link" data-project-add="task">Add task</button></div>'+

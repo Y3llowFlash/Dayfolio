@@ -59,10 +59,12 @@
     const label = t.done ? 'Completed' : t.assignee ? 'Delegated' : 'In focus';
     const boundary = effectiveDue(t,goals);
     const goalFirst = boundary && boundary !== t.due;
+    const demand = t.fixed ? 'Fixed appointment' + (t.appointmentTime ? ' · ' + t.appointmentTime : '') :
+      t.requiredEnergy == null ? '' : t.requiredEnergy + '% energy needed';
     const annotation = goalFirst ? 'Goal target · ' + c.formatDate(boundary,brief) : due(c,t);
     return '<section class="fr-current"><p class="fr-eyebrow">'+label+(t.anchor?' &nbsp; / &nbsp; '+anchors[t.anchor]:'')+'</p><h1>'+c.esc(t.title)+
       '</h1><p class="fr-meta"><span>'+c.esc(t.area)+'</span><span>'+t.duration+' min</span>'+
-      (annotation?'<span class="fr-due">'+c.esc(annotation)+'</span>':'')+(!t.date?'<span>Unscheduled</span>':t.date!==c.date?'<span>Scheduled '+c.formatDate(t.date,brief)+'</span>':'')+
+      (demand?'<span>'+c.esc(demand)+'</span>':'')+(annotation?'<span class="fr-due">'+c.esc(annotation)+'</span>':'')+(!t.date?'<span>Unscheduled</span>':t.date!==c.date?'<span>Scheduled '+c.formatDate(t.date,brief)+'</span>':'')+
       (t.assignee?'<span>Assigned to '+c.esc(t.assignee)+'</span>':'')+'</p><div class="fr-actions"><button type="button" class="fr-complete" data-done="'+c.esc(t.id)+'">'+
       (t.done?'Reopen task':'Mark complete')+'</button></div>'+facts(c,t)+'</section>';
   }
