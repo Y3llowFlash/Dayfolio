@@ -64,3 +64,5 @@
  .wa-notehead{min-height:42px}.wa-notes h3{font-size:29px;margin:12px 0 8px}.wa-plan .wa-cell{min-height:57px;font-size:22px}.wa-cell small{font-size:10px}
  .wa-single .wa-row{display:block}.wa-single .wa-date{padding:9px}.wa-single .wa-entries{padding:0 8px 8px}.wa-plan .wa-legend{font-size:11px}
 }
+
+.wa-energy-control{display:grid;gap:.25rem;margin:.5rem 0;color:var(--muted);font-size:.9rem}.wa-energy-control input{width:100%;min-height:32px;accent-color:var(--accent)}

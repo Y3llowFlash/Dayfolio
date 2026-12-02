@@ -1,7 +1,6 @@
 (() => {
   'use strict';
   let period = 'week';
-  const levels = ['Depleted', 'Low', 'Steady', 'Energized', 'Full'];
   const modes = [['single','Day'], ['week','Week'], ['month','Month']];
   const local = day => new Date(day+'T12:00:00');
   const iso = date => [String(date.getFullYear()).padStart(4,'0'), String(date.getMonth()+1).padStart(2,'0'), String(date.getDate()).padStart(2,'0')].join('-');
@@ -17,11 +16,12 @@
     const mark = proposed?'↳':t.done?'✓':t.due && t.due<=c.today()?'✦':'·';
     const label = [proposed?'Proposed move':'Edit task', t.title,t.area,t.assignee?'Assigned to '+t.assignee:'',count(t.duration,'minute'),t.done?'Completed':''].filter(Boolean).join(', ');
     return `<button type="button" class="${klass}" data-task="${c.esc(t.id)}" aria-label="${c.esc(label)}">
-      <span class="wa-mark" aria-hidden="true">${mark}</span><span>${c.esc(t.title)}${t.assignee?'<small> · '+c.esc(t.assignee)+'</small>':''}</span>
+      <span class="wa-mark" aria-hidden="true">${mark}</span><span>${c.esc(t.title)}${t.fixed?'<small> · Fixed'+(t.appointmentTime?' '+c.esc(t.appointmentTime):'')+'</small>':''}${proposed?'<small> · From '+(c.date===c.today()?'today':c.esc(brief(c,c.date)))+'</small>':''}${t.assignee?'<small> · '+c.esc(t.assignee)+'</small>':''}</span>
       <small>${Number(t.duration)}m</small></button>`;
   }
   function dayInfo(c,day,planning,p){
-    return {day, tasks:c.state.tasks.filter(t=>t.date===day), off:c.engine.capacity(planning,day).off,
+    const outgoing=new Set(p.moves.filter(m=>m.from===day).map(m=>m.id));
+    return {day, tasks:c.state.tasks.filter(t=>t.date===day && !outgoing.has(t.id)), off:c.engine.capacity(planning,day).off,
       arrivals:p.moves.filter(m=>m.to===day).map(m=>c.state.tasks.find(t=>t.id===m.id)).filter(Boolean)};
   }
   function dayRow(c,day,index,planning,p){
@@ -51,7 +51,9 @@
     return '<div class="wa-month">'+['Mon','Tue','Wed','Thu','Fri','Sat','Sun'].map(v=>'<span class="wa-letter">'+v+'</span>').join('')+cells+'</div>';
   }
   function notes(c,planning,p){
-    const {capacity,workload}=c.engine,cap=capacity(planning,c.date),load=workload(planning,c.date),selected=c.quickEnergy??c.state.checkins[c.date]?.energy;
+    const {capacity,workload}=c.engine,cap=capacity(planning,c.date),load=workload(planning,c.date),selected=c.preview.energyPercent;
+    const recorded=c.state.checkins[c.date];
+    const energyStatus=c.quickEnergy!==null?'Preview':recorded?.energyPercent!=null || recorded?.energy!=null?'Recorded':'Assumed';
     const today=c.date===c.today(),tasks=c.state.tasks.filter(t=>t.date===c.date);
     const actions=tasks.map(t=>{
       const detail=[t.area,t.assignee?'Assigned to '+t.assignee:'',t.due?'Due '+brief(c,t.due):''].filter(Boolean).join(' · ');
@@ -65,8 +67,10 @@
     }).join('');
     return `<aside class="wa-notes">
       <div class="wa-notehead"><span class="wa-label">Day notes</span><span>${c.formatDate(c.date,{weekday:'short',day:'numeric',month:'short'})}</span></div>
-      <h3>Energy check-in</h3><div class="wa-energyword"><span>${selected?levels[selected-1]:'Not recorded'}</span><small>${selected?selected+' / 5':''}</small></div>
-      <div class="wa-levels" role="group" aria-label="Energy level">${levels.map((label,i)=>'<button data-at-energy="'+(i+1)+'" aria-label="'+(i+1)+' of 5, '+label+'" aria-pressed="'+(selected===i+1)+'">'+(i+1)+'</button>').join('')}</div>
+      <h3>Energy check-in</h3><div class="wa-energyword"><span>${c.energyLabel(selected)} · ${selected}%</span><small>${energyStatus}</small></div>
+      <label class="wa-energy-control">Preview energy
+        <input id="plan-energy" type="range" min="0" max="100" value="${selected}" aria-valuetext="${selected}%">
+      </label>
       <p class="wa-budget"><strong>${load.minutes} min</strong> planned · <strong>${cap.minutes} min</strong> capacity</p>
       <p class="wa-minor">${cap.off?'Day off · ':''}${cap.available} min available · ${cap.recovery} min recovery</p>
       <button id="open-checkin" class="wa-link">${c.state.checkins[c.date]?'Edit check-in':'Record check-in'}</button>
@@ -88,7 +92,7 @@
     return weekStart(c,c.date)===weekStart(c,boundary)?null:boundary;
   }
   function screen(c){
-    const planning=c.planningState||c.state,p=c.engine.propose(planning,c.date),start=weekStart(c,c.date);
+    const planning=c.planningState||c.state,p=c.quickEnergy===null?{...c.preview,moves:[]}:c.preview,start=weekStart(c,c.date);
     const dates=period==='single'?[c.date]:Array.from({length:7},(_,i)=>c.addDays(start,i)).filter(Boolean);
     const date=local(c.date),thurs=c.addDays(start,3);
     const jan=Date.parse(thurs.slice(0,4)+'-01-01'),dt=Date.parse(thurs);
@@ -106,12 +110,11 @@
   }
   function bind(c){
     const root=document.querySelector('.wa-plan');if(!root)return;
+    const input=root.querySelector('#plan-energy');
+    input.oninput=()=>{root.querySelector('.wa-energyword span').textContent=c.energyLabel(Number(input.value))+' · '+input.value+'%';};
+    input.onchange=()=>{c.previewEnergy(Number(input.value));document.getElementById('plan-energy')?.focus({preventScroll:true});};
     root.onclick=e=>{
       const b=e.target.closest('button');if(!b)return;
-      if(b.dataset.atEnergy){
-        const value=Number(b.dataset.atEnergy);c.previewEnergy(value);
-        document.querySelector('[data-at-energy="'+value+'"]')?.focus({preventScroll:true});return;
-      }
       const a=b.dataset.fs;if(!a)return;
       if(modes.some(([v])=>v===a))period=a;
       else if(a==='day')c.setDate(b.dataset.date);

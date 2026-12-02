@@ -39,3 +39,5 @@ button.fr-bookmark{display:block;text-align:left;padding:0;margin-top:20px;font:
 .fr-ornament{color:var(--rust);text-align:center;font:1.55rem var(--serif);margin-top:25px}
 @media(max-width:790px){.fr-layout{grid-template-columns:145px minmax(0,1fr);gap:28px}.fr-rail{padding-right:15px}}
 @media(max-width:640px){.fr-layout{display:block;padding:23px 0 30px}.fr-rail{display:none}.fr-running{font-size:.84rem;padding-bottom:9px}.fr-current{padding:25px 0 18px}.fr-current h1{font-size:clamp(2.8rem,12vw,3.7rem);margin:13px 0 15px}.fr-actions{margin-top:15px}.fr-pace{padding-inline:12px}.fr-pace>summary{padding-block:12px}.fr-pace>summary span{font-size:1.25rem}.fr-pace small{font-size:.75rem}.fr-more h2{font-size:1.55rem}.fr-more{margin-top:18px}.fr-meta{font-size:.83rem}}
+.fr-energy-input { display:flex; align-items:center; gap:1rem; margin:.45rem 0; font-size:.9rem; }
+.fr-energy-input input { width:5rem; padding:.35rem .5rem; color:var(--ink); background:var(--surface); border:1px solid var(--line); border-radius:4px; }

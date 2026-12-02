@@ -5,6 +5,7 @@ let active = null;
 export const DayfolioOnline = {
   initial: () => active?.current() ?? null,
   save: value => active?.save(value) ?? false,
+  savePlan: (base, next) => active?.savePlan(base, next) ?? false,
   subscribe(listener) {
     listeners.add(listener);
     listener(this.initial());
@@ -21,6 +22,8 @@ export function startAccount({ client, empty, validate, legacyKey }) {
   let writing = false, deferred = null, remote = null, stopped = false;
   let unsubscribe = null, timer = null, fault = '', deleting = false, transitioning = false;
   let removeAuth = () => {}, connection = 0, menu = null, notice = '';
+
+  let pendingPlan = null;
 
   function checked(value) {
     if (value?.version !== 1) throw Error('Choose a valid version 1 Dayfolio backup.');
@@ -40,7 +43,7 @@ export function startAccount({ client, empty, validate, legacyKey }) {
     unsubscribe?.();
     unsubscribe = null;
     user = next; version = 0; data = null; dirty = false;
-    writing = false; deferred = null; remote = null; fault = ''; deleting = false;
+    pendingPlan = null; writing = false; deferred = null; remote = null; fault = ''; deleting = false;
     publish();
     render();
     return epoch;
@@ -97,13 +100,14 @@ export function startAccount({ client, empty, validate, legacyKey }) {
   }
   async function flush() {
     if (!dirty || writing || !user || remote || transitioning || fault || !navigator.onLine) return;
-    const token = epoch, sent = data;
+    const token = epoch, sent = data, sentPlan = pendingPlan;
     writing = true;
     render();
     try {
       const saved = await client.saveWorkspace(user.uid, version, clone(sent));
       if (token !== epoch) return;
       version = saved.version;
+      if (pendingPlan === sentPlan) pendingPlan = null;
       dirty = data !== sent;
     } catch (e) {
       if (token !== epoch) return;
@@ -127,6 +131,19 @@ export function startAccount({ client, empty, validate, legacyKey }) {
   function save(value) {
     if (!data || transitioning) return false;
     data = checked(value);
+    dirty = true;
+    schedule();
+    render();
+    return true;
+  }
+  function savePlan(base, next) {
+    if (!user || !data || deleting || transitioning || remote || deferred ||
+        JSON.stringify(base) !== JSON.stringify(data)) return false;
+    const value = checked(next);
+    if (JSON.stringify(value) === JSON.stringify(data)) return false;
+    // The token travels with any edits made before this plan's revision reaches the server.
+    pendingPlan = {};
+    data = value;
     dirty = true;
     schedule();
     render();
@@ -253,7 +270,8 @@ export function startAccount({ client, empty, validate, legacyKey }) {
     status.className = 'dayfolio-account-status';
     status.setAttribute('role', 'status');
     const message = !navigator.onLine ? (dirty ? 'Offline · edits in memory only' : 'Offline')
-      : remote ? 'Another device saved changes. Choose which copy to keep.'
+      : remote ? (pendingPlan ? 'Another device changed the schedule. Open the cloud copy and review your plan again.'
+        : 'Another device saved changes. Choose which copy to keep.')
       : fault || (transitioning ? 'Please wait…' : deleting ? 'Deleting account…' : !user ? ''
       : !data ? 'Loading workspace…' : writing ? 'Saving…' : dirty ? 'Unsaved edits' : 'Up to date');
     status.textContent = [identity(),message,notice].filter(Boolean).join(' · ');
@@ -270,11 +288,11 @@ export function startAccount({ client, empty, validate, legacyKey }) {
     if (remote) {
       button('Use cloud copy', () => {
         if (!confirm('Discard your unsaved edits and open the cloud copy?')) return;
-        dirty = false;
+        dirty = false; pendingPlan = null; fault = '';
         const next = remote; remote = null;
         receive(next);
       });
-      button('Keep my edits', () => {
+      if (!pendingPlan) button('Keep my edits', () => {
         if (!confirm('Replace the newer cloud copy for ' + identity() + ' with your edits?')) return;
         version = remote.version; remote = null; fault = '';
         schedule(); render();
@@ -318,7 +336,7 @@ export function startAccount({ client, empty, validate, legacyKey }) {
     reset(null);
     active = null;
   }
-  active = { current: () => data && clone(data), save, dispose };
+  active = { current: () => data && clone(data), save, savePlan, dispose };
   reset(null);
   removeAuth = client.onUserChanged(next => {
     if (stopped || (next && next.uid === user?.uid)) return;

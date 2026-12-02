@@ -88,21 +88,23 @@
   function preview(state, date, percent = energyPercent(state, date)) {
     if (!Number.isInteger(percent) || percent < 0 || percent > 100) throw new RangeError("Invalid energy percentage.");
     const cap = capacity(state, date), actualDay = today();
-    const result = {date, energyPercent:percent, capacity:cap, recommended:[], fixed:[], urgent:[], lighter:[], manual:[], moves:[], warnings:[]};
+    const result = {date, energyPercent:percent, capacity:cap, recommended:[], fixed:[], urgent:[], eligibleUrgent:[], lighter:[], manual:[], moves:[], warnings:[]};
     const goals = new Map((state.goals || []).map(g => [g.id, g]));
     const tasks = state.tasks.filter(t => personal(t) && t.date === date).map(t => schedulingWindow(t, goals)).sort(prefers);
     const flexible = [], excluded = [];
-    let used = 0;
+    let used = tasks.reduce((total,{task})=>total+(task.fixed?task.duration:0),0);
     for (const item of tasks) {
       const {task, due, bound} = item;
       if (due && due < actualDay) result.warnings.push(task.title + " is overdue against its " + bound + ".");
       if (due && capacity(state, due).off) result.warnings.push(task.title + " has a " + bound + " on a day off.");
       if (!task.fixed && (!due || due > date)) { flexible.push(item); continue; }
       (task.fixed ? result.fixed : result.urgent).push(task.id);
-      used += task.duration;
-      if (cap.off || used > cap.minutes || requiredEnergy(task) > percent || task.mental > cap.mental || task.creative > cap.creative) {
+      if (!task.fixed) used += task.duration;
+      const threshold = requiredEnergy(task);
+      if (cap.off || used > cap.minutes || threshold > percent || (!task.fixed && percent === 0 && threshold === null) ||
+          task.mental > cap.mental || task.creative > cap.creative) {
         result.warnings.push(task.title + " needs a manual decision to protect its " + (task.fixed ? "fixed appointment" : bound) + ".");
-      }
+      } else if (!task.fixed && date >= actualDay) result.eligibleUrgent.push(task.id);
     }
     const future = new Map();
     const existing = new Map();

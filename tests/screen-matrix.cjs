@@ -106,16 +106,31 @@ async function run() {
               if (e.disabled || e.closest('[hidden],details:not([open]) > :not(summary)')) continue;
               const r=e.getBoundingClientRect();
               if (!r.width || !r.height) continue;
-              const x=r.x+r.width/2,y=r.y+r.height/2;
-              if (x<=0 || x>=innerWidth || y<=0 || y>=innerHeight) continue;
-              const hit=document.elementFromPoint(x,y);
-              if (hit&&!e.contains(hit)&&!hit.contains(e))
-                problems.push('obscured '+(e.getAttribute('aria-label')||e.innerText||e.id||e.name).slice(0,48)+' by '+hit.tagName+'.'+hit.className);
+              const scrollers=[];
+              for(let parent=e.parentElement;parent && parent!==document.body;parent=parent.parentElement) {
+                const style=getComputedStyle(parent);
+                if(![style.overflowX,style.overflowY].some(v=>['auto','scroll'].includes(v)))continue;
+                const box=parent.getBoundingClientRect(),child=e.getBoundingClientRect();
+                const cx=child.x+child.width/2,cy=child.y+child.height/2;
+                const dx=cx<box.left||cx>box.right ? cx-(box.left+box.width/2) : 0;
+                const dy=cy<box.top||cy>box.bottom ? cy-(box.top+box.height/2) : 0;
+                if(dx||dy){scrollers.push([parent,parent.scrollLeft,parent.scrollTop]);parent.scrollBy(dx,dy);}
+              }
+              const visible=e.getBoundingClientRect(),x=visible.x+visible.width/2,y=visible.y+visible.height/2;
+              if (x>0 && x<innerWidth && y>0 && y<innerHeight) {
+                const hit=document.elementFromPoint(x,y);
+                if(hit&&!e.contains(hit)&&!hit.contains(e))
+                  problems.push('obscured '+(e.getAttribute('aria-label')||e.innerText||e.id||e.name).slice(0,48)+' by '+hit.tagName+'.'+hit.className);
+              }
+              for(const [parent,x,y] of scrollers.reverse()) parent.scrollTo(x,y);
             }
             return problems;
           });
           issues.push(...results.map(s=>[width,theme,view,s].join(' ')));
           if (screenshots && [390,1280].includes(width) && ['daily','planner','focus'].includes(view)) {
+            await evaluate(async()=>{
+              await Promise.allSettled(document.getAnimations().filter(a=>a.effect?.getTiming().iterations!==Infinity).map(a=>a.finished));
+            });
             const shot=await send('Page.captureScreenshot',{format:'png',captureBeyondViewport:false});
             writeFileSync(join(screenshots,[width,theme,view].join('-')+'.png'),Buffer.from(shot.data,'base64'));
           }
@@ -143,6 +158,7 @@ async function run() {
     await testMotionPreferences();
     await testMobileTaskControls();
     await testDatesAndPreview();
+    await testRedistribution();
     await testPartialAndImpossible();
     assert.deepEqual(pageErrors, [], 'Browser exceptions');
     if (url.startsWith('file:')) assert.deepEqual(externalRequests, [], 'Unexpected network requests');
@@ -161,23 +177,24 @@ async function run() {
       ]});
       await nav('daily');
       const result = await evaluate(() => {
-        const mark = n => document.querySelector('[data-energy="' + n + '"]').click();
-        mark(2); mark(4); mark(1);
-        const dial = document.querySelector('#today-energy');
-        const needle = dial.querySelector('.at-needle');
-        const capacity = document.querySelector('.at-capacity .ledger-num');
+        const dial=document.querySelector('#today-energy');
+        const firstCard=document.querySelector('.at-card');
+        for (const key of ['Home','End','PageDown','ArrowLeft']) {
+          dial.dispatchEvent(new KeyboardEvent('keydown',{key,bubbles:true}));
+        }
+        const needle=dial.querySelector('.at-needle');
         document.querySelector('[data-action="date"]').click();
-        const dialog = document.querySelector('dialog');
-        const result = {
+        const dialog=document.querySelector('dialog');
+        const result={
           level:dial.getAttribute('aria-valuenow'),
-          needle:needle.getAnimations().length > 0,
-          capacity:capacity.getAnimations().length > 0,
+          stable:dial===document.querySelector('#today-energy') && firstCard.isConnected,
+          needle:getComputedStyle(needle).transitionDuration !== '0s',
           dialog:getComputedStyle(dialog).animationName !== 'none'
         };
         dialog.close();
         return result;
       });
-      assert.deepEqual(result, {level:'1', needle:!reduced, capacity:!reduced, dialog:!reduced});
+      assert.deepEqual(result, {level:'89', stable:true, needle:!reduced, dialog:!reduced});
     }
     await send('Emulation.setEmulatedMedia', {features:[]});
   }
@@ -186,6 +203,25 @@ async function run() {
     await send('Emulation.setDeviceMetricsOverride', {width:390,height:844,deviceScaleFactor:1,mobile:true});
     await send('Emulation.setTouchEmulationEnabled', {enabled:true});
     await nav('daily');
+    await evaluate(()=>document.querySelector('#today-energy').scrollIntoView({block:'center'}));
+    const drag=await evaluate(()=>{
+      const r=document.getElementById('today-energy').getBoundingClientRect();
+      return {x:r.left+.1*r.width,y:r.top+.65*r.height,end:r.left+.9*r.width};
+    });
+    await send('Input.dispatchTouchEvent',{type:'touchStart',touchPoints:[{x:drag.x,y:drag.y}]});
+    await send('Input.dispatchTouchEvent',{type:'touchMove',touchPoints:[{x:drag.end,y:drag.y}]});
+    await send('Input.dispatchTouchEvent',{type:'touchEnd',touchPoints:[]});
+    assert.equal(await evaluate(()=>document.querySelector('#today-energy').ariaValueNow),'100');
+    const compact=await evaluate(()=>{
+      const el=document.querySelector('.at-board-energy input');
+      el.scrollIntoView({block:'center'});
+      const rect=el.getBoundingClientRect();
+      return {x:rect.x+rect.width*.5,y:rect.y+rect.height*.5};
+    });
+    await send('Input.dispatchTouchEvent',{type:'touchStart',touchPoints:[compact]});
+    await send('Input.dispatchTouchEvent',{type:'touchEnd',touchPoints:[]});
+    assert(Math.abs(Number(await evaluate(()=>document.querySelector('#today-energy').ariaValueNow))-50)<=1);
+    await click('[data-action="cancel-energy"]');
     async function tap(selector) {
       const point=await evaluate(s=>{
         const e=document.querySelector(s);e.scrollIntoView({block:'center'});
@@ -212,19 +248,18 @@ async function run() {
     await click('[data-action="date"]');
     await evaluate(d=>{const f=document.querySelector('#pick-date');f.elements.date.value=d;f.requestSubmit();},tomorrow);
     assert.equal(await evaluate(()=>document.querySelector('.at-day.at-selected').dataset.planDate),tomorrow);
-    assert.match(await evaluate(()=>document.getElementById('today-energy').getAttribute('aria-valuetext')), /Not set/);
-    await click('[data-energy="1"]');
+    await evaluate(async()=>{await new Promise(requestAnimationFrame);document.getElementById('today-energy').focus();});
+    await send('Input.dispatchKeyEvent',{type:'keyDown',key:'Home'});
     await send('Input.dispatchKeyEvent',{type:'keyDown',key:'ArrowRight'});
-    assert.equal(await evaluate(()=>document.getElementById('today-energy').getAttribute('aria-valuenow')),'2');
-    const [x1,x2,y]=await evaluate(()=>{const r=document.getElementById('today-energy').getBoundingClientRect();return [r.left+.14*r.width,r.left+.86*r.width,r.top+.62*r.height];});
+    assert.equal(await evaluate(()=>document.getElementById('today-energy').getAttribute('aria-valuenow')),'1');
+    const [x1,x2,y]=await evaluate(()=>{const r=document.getElementById('today-energy').getBoundingClientRect();return [r.left+.1*r.width,r.left+.9*r.width,r.top+.68*r.height];});
     await send('Input.dispatchMouseEvent',{type:'mousePressed',x:x1,y,button:'left',buttons:1,clickCount:1});
     await send('Input.dispatchMouseEvent',{type:'mouseMoved',x:x2,y,buttons:1});
     await send('Input.dispatchMouseEvent',{type:'mouseReleased',x:x2,y,button:'left',buttons:0,clickCount:1});
-    assert.equal(await evaluate(()=>document.getElementById('today-energy').getAttribute('aria-valuenow')),'5');
+    assert.equal(await evaluate(()=>document.getElementById('today-energy').getAttribute('aria-valuenow')),'100');
     await nav('planner');
-    assert.equal(await evaluate(()=>document.querySelector('[data-at-energy="5"]').getAttribute('aria-pressed')),'true');
     await nav('focus');
-    assert.match(await evaluate(()=>document.querySelector('.fr-pace summary').innerText),/Preview.*Full/);
+    assert.match(await evaluate(()=>document.querySelector('.fr-pace summary').innerText),/Preview.*100%/);
     assert.equal(await evaluate((key,d)=>JSON.parse(localStorage.getItem(key)).checkins[d],storageKey,tomorrow),undefined);
     await nav('daily');
     assert.equal(await evaluate(()=>document.querySelector('.at-day.at-selected').dataset.planDate),today);
@@ -238,6 +273,41 @@ async function run() {
     await evaluate(()=>history.forward());
     await waitFor('#workspace[data-view="daily"]');
     assert.equal(await evaluate(()=>document.querySelector('.at-day.at-selected').dataset.planDate),today);
+  }
+
+  async function testRedistribution() {
+    await evaluate(key=>{
+      const model=JSON.parse(localStorage.getItem(key)),date=FolioEngine.today();
+      const task={area:'Studio',date,due:'',mental:1,creative:1,priority:'medium',done:false,duration:20};
+      model.settings={available:120,recovery:0,daysOff:[],offDates:[],futureEnergyPercent:100};
+      model.checkins={[date]:{available:120,recovery:0,energyPercent:100,mental:5,creative:5}};
+      model.tasks=[{...task,id:'simple',title:'Simple',requiredEnergy:15},{...task,id:'deep',title:'Deep',requiredEnergy:85},
+        {...task,id:'fixed',title:'Appointment',fixed:true,appointmentTime:'09:00'}];
+      localStorage.setItem(key,JSON.stringify(model));
+    },storageKey);
+    await send('Page.navigate',{url:'about:blank'});await send('Page.navigate',{url});await waitFor('.at-card');
+    const result=await evaluate(key=>{
+      const $=s=>document.querySelector(s),dial=$('#today-energy');
+      const deep=$('.at-card[data-task="deep"]'),fixed=$('.at-card[data-task="fixed"]');
+      const today=FolioEngine.today(),saved=localStorage.getItem(key);
+      function set(n) {
+        for (const key of ['Home',...Array(Math.floor(n/10)).fill('PageUp'),...Array(n%10).fill('ArrowRight')])
+          dial.dispatchEvent(new KeyboardEvent('keydown',{key,bubbles:true}));
+      }
+      const cases=[];
+      for (const n of [0,15,40,50,85,100,40]) {
+        set(n);
+        cases.push([Number(dial.ariaValueNow),!!$('[data-action-task="simple"]'),!!$('[data-action-task="deep"]'),
+          deep.closest('[data-column]')?.dataset.column!==today, fixed.closest('[data-column]').dataset.column===today]);
+      }
+      const animated=deep.getAnimations().length>0;
+      $('[data-action="cancel-energy"]').click();
+      return {cases,animated,cancelled:deep.closest('[data-column]').dataset.column===today,
+        stable:deep===$('.at-card[data-task="deep"]') && dial===$('#today-energy'), untouched:localStorage.getItem(key)===saved,
+        unique:new Set([...document.querySelectorAll('.at-card')].map(e=>e.dataset.task)).size===document.querySelectorAll('.at-card').length};
+    },storageKey);
+    assert.deepEqual(result.cases,[0,15,40,50,85,100,40].map(n=>[n,n>=15,n>=85,n<85,true]));
+    assert(result.animated && result.cancelled && result.stable && result.untouched && result.unique);
   }
 
   async function testPartialAndImpossible() {

@@ -20,7 +20,7 @@
     if(route==='plan')return 'planner';
     return Object.hasOwn(views,route)?route:'daily';
   }
-  const levels = ['Depleted', 'Low', 'Steady', 'Energized', 'Full'];
+  const energyLabel = percent => ['Rest','Low','Balanced','Energized','Full'][Math.max(0, Math.ceil(percent / 20) - 1)];
   const anchors = {
     show:{label:'Show up', help:'Share something with your audience.', icon:'sunrise', color:'area-gold'},
     reach:{label:'Reach out', help:'Make time for a conversation.', icon:'message', color:'area-green'},
@@ -79,6 +79,11 @@
   }
   let view=currentRoute(), focusId=null;
   let date=engine.today(), quickEnergy=null, noticeTimer, returnFocus=null;
+  let checkinDraft=null, lastConfirmedState=null;
+  function clearPreview(){
+    quickEnergy=null;
+    checkinDraft=null;
+  }
   function toast(message){
     $('#notice').textContent=readonly && /saved|completed|reopened|moved|deleted|linked|removed/i.test(message)
       ? message+' Changes are held in memory.'
@@ -97,6 +102,7 @@
   }
   $('#popup').addEventListener('close',()=>{if(returnFocus?.isConnected)returnFocus.focus({preventScroll:true});returnFocus=null;});
   function save(){
+    lastConfirmedState=null;
     if (guest) return true;
     if (account) return state && globalThis.DayfolioOnline.save(state);
     if(readonly)return;
@@ -105,7 +111,7 @@
       if(latest!==storedRaw){
         const fresh=latest&&JSON.parse(latest);
         if(!fresh||!dataTools.validate(fresh))throw new Error('Storage changed');
-        storedRaw=latest;state=fresh;quickEnergy=null;closeModal();render();
+        storedRaw=latest;state=fresh;clearPreview();closeModal();render();
         toast('Another tab updated the planner. Review the latest version and retry your edit.');
         throw new Error('Workspace changed in another tab');
       }
@@ -118,7 +124,7 @@
   if(standalone&&storedRaw===null&&!readonly)save();
   function setDate(next){
     if(!engine.isDate(next))return;
-    if(next!==date){date=next;quickEnergy=null;focusId=null;}
+    if(next!==date){date=next;clearPreview();lastConfirmedState=null;focusId=null;}
   }
   function routeSnapshot() {
     if (!account) return {dayfolio:true,date,focusId};
@@ -148,17 +154,26 @@
     focusId=id;navigate('focus');
   }
   function checkinValues(){
-    return {energy:3,mental:3,creative:3,available:state.settings.available,recovery:state.settings.recovery,
-      note:'',...state.checkins[date],...(quickEnergy===null?{}:{energy:quickEnergy})};
+    return {mental:5,creative:5,available:state.settings.available,recovery:state.settings.recovery,
+      note:'',...state.checkins[date],...checkinDraft,energyPercent:quickEnergy ?? engine.energyPercent(state,date)};
   }
   function planningState(){
-    if(quickEnergy===null)return state;
+    if (!checkinDraft) return state;
     return {...state,checkins:{...state.checkins,[date]:checkinValues()}};
   }
   function previewEnergy(value){
-    if(value===null||Number(value)===state.checkins[date]?.energy)quickEnergy=null;
-    else if(Number.isInteger(Number(value))&&value>=1&&value<=5)quickEnergy=Number(value);
-    render();
+    if(value === null){cancelPreview();return;}
+    if(!Number.isInteger(value) || value < 0 || value > 100 || quickEnergy === value)return;
+    quickEnergy=value;
+    if(view==='daily')globalThis.FolioToday.update(ctx());
+    else render();
+  }
+  function cancelPreview(){
+    if(quickEnergy===null && !checkinDraft)return;
+    clearPreview();closeModal();
+    if(view==='daily')globalThis.FolioToday.update(ctx());
+    else render();
+    toast('Preview cancelled. Your confirmed schedule is restored.');
   }
   function replaceState(next){
     if (!standalone) return false;
@@ -167,7 +182,7 @@
       if(latest!==storedRaw){toast('Your planner changed in another tab. Reopen the backup and review it again.');return false;}
       const serialized=JSON.stringify(next);
       localStorage.setItem(key,serialized);
-      state=next;storedRaw=serialized;quickEnergy=null;focusId=null;readonly=false;storageProblem='';closeModal();render();return true;
+      state=next;storedRaw=serialized;clearPreview();focusId=null;readonly=false;storageProblem='';closeModal();render();return true;
     }catch{
       toast('This browser could not store the backup. Your current planner is still open.');return false;
     }
@@ -176,8 +191,13 @@
     const availableAreas = account
       ? [...new Set([...areas,...[...state.tasks,...state.goals,...(state.projects||[])].map(item=>item.area)])]
       : areas;
+    const planning=planningState(), percent=quickEnergy ?? engine.energyPercent(state,date);
+    let preview;
     return {state,date,engine,areas:availableAreas,esc,icons,uid,areaClass,formatDate,addDays:engine.addDays,today:engine.today,
-      setDate,setDaily,navigate,save,render,toast,modal,closeModal,replaceState,quickEnergy,planningState:planningState(),
+      setDate,setDaily,navigate,save,render,toast,modal,closeModal,replaceState,quickEnergy,planningState:planning,energyLabel,
+      get preview(){return preview ??= engine.preview(planning,date,percent);},
+      justConfirmed:quickEnergy===null && lastConfirmedState===state,
+      review,cancelPreview,confirmEnergy,
       previewEnergy,focusId,openFocus,setFocus(id){focusId=id;render();},openPlan,anchors,duration,taskRow,
       openTask:(id,preset)=>sections.taskForm(ctx(),id,preset),openGoal:(id,preset)=>sections.goalForm(ctx(),id,preset)};
   }
@@ -187,54 +207,88 @@
       '<button type="button" class="agenda-task" data-task="'+esc(t.id)+'"><span><span class="task-title">'+esc(t.title)+'</span><span class="agenda-meta"><span class="area-tag '+areaClass(t.area)+'">'+esc(t.area)+'</span>'+
       '<span class="meta-item">'+icons('clock',12)+t.duration+' min</span>'+(dueInfo&&!t.done?'<span class="meta-item due">'+icons('flag',12)+dueInfo+'</span>':'')+(t.assignee?'<span>Assigned to '+esc(t.assignee)+'</span>':'')+'</span></span><span class="row-chevron">'+icons('right',14)+'</span></button></div>';
   }
-  function checkin(thenReview=false){
+  function checkin(){
     const rec=checkinValues();
     const select=(key,label,options)=>'<label class="field"><span>'+label+'</span><select required name="'+key+'">'+options.map((s,i)=>'<option value="'+(i+1)+'" '+(rec[key]===i+1?'selected':'')+'>'+(i+1)+' · '+s+'</option>').join('')+'</select></label>';
     const number=(key,label)=>'<label class="field"><span>'+label+'</span><input required type="number" min="0" max="1440" step="1" name="'+key+'" value="'+rec[key]+'"></label>';
     modal('Energy check-in','<p class="dialog-intro">'+briefDate(date)+' · Set the time and energy you can give this day.</p><form id="checkin-form"><div class="form-grid">'+
-      '<div class="field full">'+select('energy','Overall energy',levels)+'</div>'+
+      '<div class="field full">'+'<label class="field"><span>Overall energy (%)</span><input required type="number" name="energyPercent" min="0" max="100" step="1" value="'+rec.energyPercent+'"></label>'+'</div>'+
       select('mental','Mental capacity',['Very low','Low','Moderate','High','Very high'])+
       select('creative','Creative capacity',['Very low','Low','Moderate','High','Very high'])+
       number('available','Available time (minutes)')+number('recovery','Reserved recovery (minutes)')+
       '<label class="field full"><span>Daily note (optional)</span><textarea rows="2" maxlength="1500" name="note">'+esc(rec.note)+'</textarea></label></div>'+
-      '<p class="form-note" id="capacity-preview" aria-live="polite"></p><div class="form-actions"><button type="button" class="btn" data-dismiss>Cancel</button><button class="btn btn-primary">'+(thenReview?'Save and review':'Save check-in')+'</button></div></form>');
+      '<p class="form-note" id="capacity-preview" aria-live="polite"></p><div class="form-actions"><button type="button" class="btn" data-dismiss>Cancel</button><button class="btn btn-primary">Preview check-in</button></div></form>');
     const form=$('#checkin-form');
     const values=()=>{
       const v=Object.fromEntries(new FormData(form));
-      for(const k of ['energy','mental','creative','available','recovery'])v[k]=Number(v[k]);
+      for(const k of ['energyPercent','mental','creative','available','recovery'])v[k]=Number(v[k]);
       return v;
     };
     const preview=()=>{
       const value=values();
       const trial={...state,checkins:{...state.checkins,[date]:value}};
       const cap=engine.capacity(trial,date);
-      $('#capacity-preview').textContent=cap.off?'This is a day off. Work capacity is zero.':'Estimated work capacity: '+duration(cap.minutes)+' after recovery and energy adjustment.';
+      $('#capacity-preview').textContent=cap.off?'This is a day off. Work capacity is zero.':'Available for commitments: '+duration(cap.minutes)+' after recovery.';
     };
     preview();form.oninput=preview;
     form.onsubmit=e=>{
-      e.preventDefault();state.checkins[date]=values();quickEnergy=null;save();closeModal();render();if(thenReview)review();else toast('Check-in saved.');
+      e.preventDefault();
+      if(!form.isConnected || !$('#popup').open)return;
+      checkinDraft=values();quickEnergy=checkinDraft.energyPercent;
+      closeModal();render();review();
     };
   }
+  function finishPlan(proposal,base,moveIds,lightIds){
+    if(base!==state || date!==proposal.date)return;
+    let next;
+    try { next=engine.confirmPreview(planningState(),proposal,moveIds,lightIds); }
+    catch { closeModal();clearPreview();render();toast('Your schedule changed. Review the latest plan before confirming.');return; }
+    if(JSON.stringify(base)===JSON.stringify(next)){
+      clearPreview();closeModal();render();toast('This plan is already confirmed.');return;
+    }
+    if(account && !globalThis.DayfolioOnline.savePlan(base,next)){
+      clearPreview();closeModal();render();toast('Your workspace changed. Review the latest cloud copy first.');return;
+    }
+    state=next;
+    if(standalone)save();
+    lastConfirmedState=next;
+    clearPreview();closeModal();render();
+    const changes=moveIds.length+' '+(moveIds.length===1?'task moved':'tasks moved');
+    toast(proposal.energyPercent+'% confirmed · '+changes+(lightIds.length?' · '+lightIds.length+' lighter actions added':'')+'.');
+  }
+  function confirmEnergy(){
+    if(quickEnergy===null && lastConfirmedState===state)return;
+    const proposal=ctx().preview;
+    finishPlan(proposal,state,proposal.moves.map(m=>m.id),[]);
+  }
   function review(){
-    const {moves,warnings}=engine.propose(state,date);
-    const intro=moves.length?'Choose the moves that work for you. Each destination has room before the applicable deadline.':'The planner found no moves to propose for this day.';
+    const base=state, proposal=ctx().preview;
+    const {moves,warnings,lighter}=proposal;
+    const tasks=new Map(state.tasks.map(t=>[t.id,t]));
     const rows=moves.map((m,i)=>{
-      const task=state.tasks.find(t=>t.id===m.id);
+      const task=tasks.get(m.id);
       const anchorNote=task.anchor?' This moves a '+anchors[task.anchor].label+' anchor.':'';
       return '<label class="review-row"><input type="checkbox" name="moves" value="'+i+'" checked><span><strong>'+esc(task.title)+'</strong><span class="review-dates">'+esc(briefDate(m.from))+icons('right',12)+esc(briefDate(m.to))+'</span><small>'+esc(m.reason)+' '+task.duration+' min.'+esc(anchorNote)+'</small></span></label>';
     }).join('');
-    modal('Review redistribution','<p class="dialog-intro">'+intro+'</p><form id="proposal-form">'+rows+
+    const small=lighter.map((l,i)=>'<label class="review-row"><input type="checkbox" name="lighter" value="'+i+'"><span><strong>'+esc(l.title)+'</strong><small>'+l.duration+' min · '+l.requiredEnergy+'% energy · Alternative to '+esc(tasks.get(l.id).title)+'</small></span></label>').join('');
+    modal('Review your '+proposal.energyPercent+'% plan','<p class="dialog-intro">'+
+      (moves.length?'Select the moves to make. Unchecked tasks keep their confirmed dates.':'Your check-in can be confirmed without moving any tasks.')+
+      '</p><form id="proposal-form">'+rows+(small?'<h3>Optional lighter actions</h3><p>Each creates a separate task for this day. The original stays open.</p>'+small:'')+
       (warnings.length?'<h3>Needs your decision</h3><ul class="warn-list">'+warnings.map(w=>'<li>'+esc(w)+'</li>').join('')+'</ul>':'')+
-      '<div class="form-actions"><button type="button" class="btn" data-dismiss>'+(moves.length?'Keep current plan':'Close')+'</button>'+
-      (moves.length?'<button type="submit" class="btn btn-primary" id="confirm-moves">Confirm moves</button>':'')+'</div></form>');
+      '<div class="form-actions"><button type="button" class="btn" data-action="discard-review">Cancel</button><button type="submit" class="btn btn-primary" id="confirm-moves">Confirm</button></div></form>');
     const form=$('#proposal-form');
-    const choices=()=>new FormData(form).getAll('moves').map(n=>moves[Number(n)]).filter(Boolean);
-    const setCount=()=>{const b=$('#confirm-moves');if(b){const n=choices().length;b.disabled=!n;b.textContent='Confirm '+n+' '+(n===1?'move':'moves');}};
+    const ids=(name,list)=>new FormData(form).getAll(name).map(index=>list[Number(index)].id);
+    const setCount=()=>{
+      const n=ids('moves',moves).length;
+      $('#confirm-moves').textContent='Confirm '+proposal.energyPercent+'% · '+n+' '+(n===1?'move':'moves');
+    };
     setCount();form.onchange=setCount;
+    let submitted=false;
     form.onsubmit=e=>{
-      e.preventDefault();const selected=choices();if(!selected.length)return;
-      const changed=engine.applyProposal(state,date,selected);
-      save();closeModal();render();toast(changed.applied.length+' '+(changed.applied.length===1?'task moved.':'tasks moved.')+(changed.skipped.length?' Changes to the plan require another review.':''));
+      e.preventDefault();
+      if(submitted || !form.isConnected || !$('#popup').open)return;
+      submitted=true;
+      finishPlan(proposal,base,ids('moves',moves),ids('lighter',lighter));
     };
   }
   function openAnchor(id){
@@ -329,7 +383,7 @@
     if(b.dataset.task){sections.taskForm(ctx(),b.dataset.task);return;}
     if(b.dataset.anchor){openAnchor(b.dataset.anchor);return;}
     if(b.id==='open-checkin'){checkin();return;}
-    if(b.id==='review-plan'){if(quickEnergy!==null)checkin(true);else review();return;}
+    if(b.id==='review-plan'){review();return;}
     if(b.id==='sample-action'){
       if (guest) {
         modal('Reset the demo?', '<p>Restore the fictional workspace and discard your demo edits.</p><div class="form-actions"><button class="btn" data-dismiss>Cancel</button><button class="btn btn-primary" id="reset-demo">Reset demo</button></div>');
@@ -339,12 +393,14 @@
     }
     if(b.id==='theme-toggle'){state.theme=state.theme==='dark'?'sepia':'dark';save();render();return;}
     const action=b.dataset.action;
+    if(action==='confirm-energy'){confirmEnergy();return;}
+    if(action==='cancel-energy' || action==='discard-review'){closeModal();cancelPreview();return;}
     if(action==='date')openDate();
     if(action==='new-task')sections.taskForm(ctx());
     if(action==='carryover')earlier();
     if(action==='link-anchor')linkAnchor(b.dataset.key);
     if(action==='new-anchor'){sections.taskForm(ctx());$('#fs-editor').elements.anchor.value=b.dataset.key;}
-    if(action==='capacity-help')modal('How capacity works','<p class="dialog-intro">Available time is your starting budget. Dayfolio reserves your recovery minutes first, then uses 60%, 70%, 80%, 90% or 100% of the balance as your energy rises from depleted to full.</p><p class="dialog-intro">Until a day has a check-in, the planner uses your default time budget and assumes full energy, mental and creative capacity. Days off have zero work capacity.</p><p class="dialog-intro">Only unfinished tasks assigned to you count toward planned work. Review redistribution to see which tasks can fit another day.</p><div class="form-actions"><button type="button" class="btn btn-primary" data-dismiss>Done</button></div>');
+    if(action==='capacity-help')modal('How capacity works','<p class="dialog-intro">Available minutes minus reserved recovery set your time budget. Fixed commitments and urgent deadlines reserve their time first.</p><p class="dialog-intro">An energy requirement sets the minimum percentage for a task. Mental and creative demands are checked separately. Days without a recorded energy use the planning assumption in Settings. Days off have zero work capacity.</p><p class="dialog-intro">Only unfinished tasks assigned to you count toward planned work. Review redistribution to see which tasks can fit another day.</p><div class="form-actions"><button type="button" class="btn btn-primary" data-dismiss>Done</button></div>');
   }
   document.addEventListener('click',eventClick);
   $('.skip').addEventListener('click',e=>{e.preventDefault();$('#workspace').focus();});
@@ -360,7 +416,7 @@
     if(e.key!==key||e.newValue===storedRaw||!e.newValue)return;
     try{
       const latest=JSON.parse(e.newValue);
-      if(dataTools.validate(latest)){state=latest;storedRaw=e.newValue;quickEnergy=null;closeModal();render();toast('Planner updated from another tab.');}
+      if(dataTools.validate(latest)){state=latest;storedRaw=e.newValue;clearPreview();closeModal();render();toast('Planner updated from another tab.');}
     }catch{/* Ignore a malformed external write. */}
   });
   function resetPlanner() {
@@ -375,6 +431,7 @@
     $('#sample-action').hidden=true;
     document.documentElement.dataset.theme='sepia';
     document.title='Dayfolio';
+    lastConfirmedState=null;clearPreview();
     sessionHistory.clear();
     history.replaceState(null,'',location.pathname+location.search);
     quickEnergy=null;
@@ -384,18 +441,21 @@
     sections.reset();
     globalThis.FolioProjects.reset();
     globalThis.FolioPlan.reset();
+    globalThis.FolioToday.reset();
   }
   if (account) {
     globalThis.DayfolioOnline.subscribe(next=>{
       if (!next) { resetPlanner(); return; }
+      const interrupted=quickEnergy!==null || $('#proposal-form')!==null;
       returnFocus=null;
       closeModal();
       $('#modal-body').replaceChildren();
       $('#modal-title').replaceChildren();
       state=next;
-      quickEnergy=null;
+      clearPreview();
       if (!state.tasks.some(task=>task.id===focusId)) focusId=null;
       render();
+      if(interrupted)toast('Another device updated your workspace. Review a fresh energy preview.');
     });
   } else render();
 })();

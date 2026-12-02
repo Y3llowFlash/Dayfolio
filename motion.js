@@ -19,20 +19,9 @@
   const proposal = '.at-review span, .wa-proposal summary';
   function snapshot() {
     if (preference.matches) return null;
-    const dial = find('#today-energy:not(.at-unset)');
-    const needle = dial?.querySelector('.at-needle');
-    let angle = dial ? (Number(dial.getAttribute('aria-valuenow')) - 1) * 37.5 : null;
-    if (needle && needle.getAnimations().length) {
-      const transform = getComputedStyle(needle).transform;
-      if (transform !== 'none') {
-        const matrix = new DOMMatrix(transform);
-        angle += Math.atan2(matrix.b, matrix.a) * 180 / Math.PI;
-      }
-    }
     return {
       view:find('#workspace').dataset.view,
       theme:document.documentElement.dataset.theme,
-      angle,
       date:find('.wa-selected[data-date], .wa-selected [data-date], .at-selected')?.dataset,
       period:find('.wa-switch [aria-pressed=true]')?.dataset.fs,
       capacity:find(capacity)?.textContent,
@@ -47,14 +36,6 @@
       return;
     }
     if (before.theme !== document.documentElement.dataset.theme) reveal(find('#theme-toggle'));
-    const dial = find('#today-energy:not(.at-unset)');
-    if (dial) {
-      const angle = (Number(dial.getAttribute('aria-valuenow')) - 1) * 37.5;
-      if (before.angle === null) reveal(dial.querySelector('.at-needle'));
-      else if (Math.abs(angle - before.angle) > .1) animate(dial.querySelector('.at-needle'), [
-        {transform:'rotate(' + (before.angle - angle) + 'deg)'}, {transform:'rotate(0deg)'}
-      ], 200);
-    }
     if (before.capacity !== find(capacity)?.textContent) reveal(find(capacity));
     if (before.proposal !== find(proposal)?.textContent) reveal(find(proposal));
     const date = find('.wa-selected[data-date], .wa-selected [data-date], .at-selected')?.dataset;
@@ -76,5 +57,5 @@
       });
     });
   }, true);
-  globalThis.FolioMotion = {snapshot, finish};
+  globalThis.FolioMotion = {snapshot, finish, animate, reveal};
 })();
