@@ -68,14 +68,14 @@
       '<div class="project-page"><div class="subpage-heading"><div><span class="eyebrow">'+c.esc(area)+'</span><h2>'+c.esc(current?.title||'Unfiled work')+'</h2></div>'+
       (current?'<button type="button" class="btn btn-quiet" data-project-edit="'+c.esc(current.id)+'">Edit project</button>':'')+'</div>'+
       '<div class="collection-heading"><h3>Tasks</h3><button class="minor-link" data-project-add="task">Add task</button></div>'+
-      (taskRows||'<p class="collection-empty">No tasks here yet. Add one or choose this project in an existing task.</p>')+
+      c.rangeNote+(taskRows||'<p class="collection-empty">No tasks here yet. Add one or choose this project in an existing task.</p>')+
       '<div class="collection-heading"><h3>Goals</h3><button class="minor-link" data-project-add="goal">Add goal</button></div>'+
       (goalRows||'<p class="collection-empty">No linked goals yet.</p>')+'</div></div></section>';
   }
   function editor(c,id){
     const previous=list(c.state).find(p=>p.id===id);
     const area=previous?.area||selection?.area||c.areas[0];
-    const linked=previous&&[...c.state.tasks,...c.state.goals].some(t=>t.projectId===id);
+    const linked=previous&&[...c.workspace.tasks,...(c.workspace.series||[]),...c.state.goals].some(t=>t.projectId===id);
     const areas=[...new Set([...c.areas,area])];
     c.modal(previous?'Edit project':'New project','<form id="project-editor"><div class="form-grid">'+
       '<label class="field full">Project name<input name="title" required maxlength="240" value="'+c.esc(previous?.title||'')+'"></label>'+
@@ -96,7 +96,7 @@
       c.save();c.closeModal();c.render();c.toast('Project saved.');
     };
     if(previous)f.querySelector('[data-project-delete]').onclick=()=>{
-      const tasks=c.state.tasks.filter(t=>t.projectId===id),goals=c.state.goals.filter(g=>g.projectId===id);
+      const tasks=[...c.workspace.tasks,...(c.workspace.series||[])].filter(t=>t.projectId===id),goals=c.state.goals.filter(g=>g.projectId===id);
       c.modal('Delete this project?','<p><strong>'+c.esc(previous.title)+'</strong> will be removed. '+count(tasks.length,'task')+' and '+count(goals.length,'goal')+' will stay in '+c.esc(area)+' under Unfiled work.</p>'+
         '<div class="form-actions"><button type="button" class="btn" data-dismiss>Cancel</button><button id="delete-project-confirm" type="button" class="btn btn-primary">Delete project</button></div>');
       document.getElementById('delete-project-confirm').onclick=()=>{

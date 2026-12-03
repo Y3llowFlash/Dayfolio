@@ -8,21 +8,29 @@
   const brief = (c,day) => c.formatDate(day,{day:'numeric',month:'short'});
   const full = (c,day) => c.formatDate(day,{weekday:'long',day:'numeric',month:'long',year:'numeric'});
   const count = (n,word) => n+' '+word+(n===1?'':'s');
+  const dayLabel = status => status.off ? 'Day off' : status.partial ? 'Some areas off' : '';
+  function repeatLabel(c,t) {
+    if (!t.seriesId || !t.occurrenceDate) return '';
+    return t.date===t.occurrenceDate ? '↻ Repeats' :
+      '↻ Originally '+c.formatDate(t.occurrenceDate,{day:'numeric',month:'short',year:'numeric'});
+  }
   function compass(){
     return '<svg class="wa-rose" viewBox="0 0 120 120" aria-hidden="true" fill="none" stroke="currentColor" stroke-width=".75"><circle cx="60" cy="60" r="44" stroke-dasharray="1 3"/><circle cx="60" cy="60" r="36"/><circle cx="60" cy="60" r="31"/><path d="M7 60h106M60 5v110M23 23l74 74M23 97l74-74" opacity=".6"/><path d="M60 10l6 43 30 7-30 7-6 43-6-43-30-7 30-7z"/><path d="M60 10v50l6-7zM96 60H60l6 7zM60 110V60l-6 7zM24 60h36l-6-7z" fill="currentColor"/><circle cx="60" cy="60" r="3" fill="currentColor"/></svg>';
   }
-  function taskButton(c,t,proposed=false){
+  function taskButton(c,t,proposed=false,blocked=false){
     const klass = 'wa-task'+(proposed?' wa-ghost':'')+(t.done?' wa-finished':'');
     const mark = proposed?'↳':t.done?'✓':t.due && t.due<=c.today()?'✦':'·';
-    const label = [proposed?'Proposed move':'Edit task', t.title,t.area,t.assignee?'Assigned to '+t.assignee:'',count(t.duration,'minute'),t.done?'Completed':''].filter(Boolean).join(', ');
+    const repeat=repeatLabel(c,t), conflict=blocked?'Day off for '+t.area:'';
+    const label = [proposed?'Proposed move':'Edit task', t.title,t.area,repeat,conflict,t.assignee?'Assigned to '+t.assignee:'',count(t.duration,'minute'),t.done?'Completed':''].filter(Boolean).join(', ');
     return `<button type="button" class="${klass}" data-task="${c.esc(t.id)}" aria-label="${c.esc(label)}">
-      <span class="wa-mark" aria-hidden="true">${mark}</span><span>${c.esc(t.title)}${t.fixed?'<small> · Fixed'+(t.appointmentTime?' '+c.esc(t.appointmentTime):'')+'</small>':''}${proposed?'<small> · From '+(c.date===c.today()?'today':c.esc(brief(c,c.date)))+'</small>':''}${t.assignee?'<small> · '+c.esc(t.assignee)+'</small>':''}</span>
+      <span class="wa-mark" aria-hidden="true">${mark}</span><span>${c.esc(t.title)}${repeat?'<small> · '+c.esc(repeat)+'</small>':''}${t.fixed?'<small> · Fixed'+(t.appointmentTime?' '+c.esc(t.appointmentTime):'')+'</small>':''}${proposed?'<small> · From '+(c.date===c.today()?'today':c.esc(brief(c,c.date)))+'</small>':''}${t.assignee?'<small> · '+c.esc(t.assignee)+'</small>':''}${conflict?'<small class="wa-conflict"> · '+c.esc(conflict)+'</small>':''}</span>
       <small>${Number(t.duration)}m</small></button>`;
   }
   function dayInfo(c,day,planning,p){
     const outgoing=new Set(p.moves.filter(m=>m.from===day).map(m=>m.id));
-    return {day, tasks:c.state.tasks.filter(t=>t.date===day && !outgoing.has(t.id)), capacity:c.engine.capacity(planning,day),
-      arrivals:p.moves.filter(m=>m.to===day).map(m=>c.state.tasks.find(t=>t.id===m.id)).filter(Boolean)};
+    const tasks=c.state.tasks.filter(t=>t.date===day && !outgoing.has(t.id));
+    const arrivals=p.moves.filter(m=>m.to===day).map(m=>c.state.tasks.find(t=>t.id===m.id)).filter(Boolean);
+    return {day,tasks,arrivals,capacity:c.engine.dayStatus(planning,day,[...tasks,...arrivals])};
   }
   function dayRow(c,day,index,planning,p){
     const {tasks,capacity,arrivals}=dayInfo(c,day,planning,p),selected=day===c.date;
@@ -30,13 +38,14 @@
     const minutes=[...tasks,...arrivals].reduce((sum,t)=>sum+(t.done||String(t.assignee||'').trim()?0:t.duration),0);
     const loadLabel=minutes+' minutes planned of '+capacity.minutes+' minutes capacity';
     const fill=capacity.minutes?Math.min(100,Math.round(100*minutes/capacity.minutes)):minutes?100:0;
-    const label=[full(c,day),count(tasks.length,'task'),loadLabel,off?'Day off':'',arrivals.length?count(arrivals.length,'proposed move'):''].filter(Boolean).join(', ');
+    const status=dayLabel(capacity), blocked=new Set(capacity.blocked);
+    const label=[full(c,day),count(tasks.length,'task'),loadLabel,status,blocked.size?count(blocked.size,'day-off conflict'):'',arrivals.length?count(arrivals.length,'proposed move'):''].filter(Boolean).join(', ');
     return `<div class="wa-row ${selected?'wa-selected':''} ${off?'fs-off':''}" style="--at-col:${index+1}">
       <button type="button" class="wa-date ${off?'fs-off':''}" data-fs="day" data-date="${day}" aria-label="${c.esc(label)}" aria-pressed="${selected}">
         <span>${day.slice(-2)}</span><small>${c.formatDate(day,{weekday:'short'})}</small>
-        <span class="wa-load ${minutes>capacity.minutes?'wa-over':''}" title="${loadLabel}" aria-hidden="true"><i style="--fill:${fill}%"></i><b>${off&&!minutes?'Off':minutes+'m'}</b></span></button>
-      <div class="wa-entries">${off?'<span class="wa-rest">Day off</span>':''}
-        ${tasks.map(t=>taskButton(c,t)).join('')}${arrivals.map(t=>taskButton(c,t,true)).join('')}
+        <span class="wa-load ${minutes>capacity.minutes||blocked.size?'wa-over':''}" title="${loadLabel}" aria-hidden="true"><i style="--fill:${fill}%"></i><b>${off&&!minutes?'Off':minutes+'m'}</b></span></button>
+      <div class="wa-entries">${status?'<span class="wa-rest">'+status+'</span>':''}
+        ${tasks.map(t=>taskButton(c,t,false,blocked.has(t.id))).join('')}${arrivals.map(t=>taskButton(c,t,true)).join('')}
         ${!off&&!tasks.length&&!arrivals.length?'<span class="wa-rest">Open day</span>':''}</div></div>`;
   }
   function month(c,planning,p){
@@ -47,21 +56,22 @@
     const cells=Array.from({length:n},(_,i)=>{
       const day=c.addDays(start,i);
       if(!day)return '<span aria-hidden="true"></span>';
-      const {tasks,capacity:{off},arrivals}=dayInfo(c,day,planning,p);
-      const meta=[count(tasks.length,'task'),off?'Day off':'',arrivals.length?count(arrivals.length,'proposed move'):''].filter(Boolean).join(', ');
+      const {tasks,capacity,arrivals}=dayInfo(c,day,planning,p);
+      const {off,blocked}=capacity;
+      const meta=[count(tasks.length,'task'),dayLabel(capacity),blocked.length?count(blocked.length,'day-off conflict'):'',arrivals.length?count(arrivals.length,'proposed move'):''].filter(Boolean).join(', ');
       return `<button class="wa-cell ${day===c.date?'wa-selected':''} ${off?'fs-off':''} ${day.slice(0,7)!==first.slice(0,7)?'wa-out':''}" data-fs="day" data-date="${day}" aria-label="${c.esc(full(c,day)+', '+meta)}" aria-pressed="${day===c.date}">
-        <span>${Number(day.slice(-2))}</span><small>${tasks.length?count(tasks.length,'task'):off?'Off':''}</small>
+        <span>${Number(day.slice(-2))}${blocked.length?'<small class="wa-conflict" aria-hidden="true"> !</small>':''}</span><small>${tasks.length?count(tasks.length,'task'):off?'Off':''}</small>
         ${arrivals.length?'<small class="wa-pencil">↳ +'+arrivals.length+'</small>':''}</button>`;
     }).join('');
     return '<div class="wa-month">'+['Mon','Tue','Wed','Thu','Fri','Sat','Sun'].map(v=>'<span class="wa-letter">'+v+'</span>').join('')+cells+'</div>';
   }
   function notes(c,planning,p){
-    const {capacity,workload}=c.engine,cap=capacity(planning,c.date),load=workload(planning,c.date),selected=c.preview.energyPercent;
+    const {dayStatus,workload}=c.engine,cap=dayStatus(planning,c.date),load=workload(planning,c.date),selected=c.preview.energyPercent;
     const recorded=c.state.checkins[c.date];
     const energyStatus=c.quickEnergy!==null?'Preview':recorded?.energyPercent!=null || recorded?.energy!=null?'Recorded':'Assumed';
     const today=c.date===c.today(),tasks=c.state.tasks.filter(t=>t.date===c.date);
     const actions=tasks.map(t=>{
-      const detail=[t.area,t.assignee?'Assigned to '+t.assignee:'',t.due?'Due '+brief(c,t.due):''].filter(Boolean).join(' · ');
+      const detail=[t.area,repeatLabel(c,t),cap.blocked.includes(t.id)?'Day off for '+t.area:'',t.assignee?'Assigned to '+t.assignee:'',t.due?'Due '+brief(c,t.due):''].filter(Boolean).join(' · ');
       return `<li><button type="button" class="wa-check" data-done="${c.esc(t.id)}" aria-pressed="${!!t.done}" aria-label="${c.esc((t.done?'Reopen ':'Complete ')+t.title)}">${t.done?'✓':''}</button>
         <button class="wa-action ${t.done?'wa-finished':''}" data-task="${c.esc(t.id)}"><span>${c.esc(t.title)}</span><small>${c.esc(detail)}</small></button>
         <small>${Number(t.duration)}m</small>${!t.done&&!t.assignee?'<button class="wa-focus" data-focus-task="'+c.esc(t.id)+'" title="Open Focus" aria-label="'+c.esc('Focus on '+t.title)+'">↗</button>':''}</li>`;
@@ -77,7 +87,7 @@
         <input id="plan-energy" type="range" min="0" max="100" value="${selected}" aria-valuetext="${selected}%">
       </label>
       <p class="wa-budget"><strong>${load.minutes} min</strong> planned · <strong>${cap.minutes} min</strong> capacity</p>
-      <p class="wa-minor">${cap.off?'Day off · ':''}${cap.available} min available · ${cap.recovery} min recovery</p>
+      <p class="wa-minor">${dayLabel(cap)?dayLabel(cap)+' · ':''}${cap.available} min available · ${cap.recovery} min recovery</p>
       <button id="open-checkin" class="wa-link">${c.state.checkins[c.date]?'Edit check-in':'Record check-in'}</button>
       ${moves?'<details class="wa-proposal"><summary>'+count(p.moves.length,'proposed move')+'</summary><ul>'+moves+'</ul></details>':''}
       <button id="review-plan" class="wa-review">Review redistribution <span>↗</span></button>

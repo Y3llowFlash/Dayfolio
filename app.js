@@ -1,6 +1,7 @@
 (() => {
   'use strict';
   const engine = globalThis.FolioEngine;
+  const recurrence = globalThis.FolioRecurrence;
   const sections = globalThis.FolioSections;
   const dataTools = globalThis.FolioData;
   const key = 'dayfolio.workspace.v1';
@@ -164,8 +165,38 @@
   }
   function setDaily(d){setDate(d);navigate('daily');}
   function openPlan(d){setDate(d);navigate('planner');}
+  function visibleState(){
+    // Calendars include neighboring days. List views count the selected month,
+    // so open-ended routines never inflate project totals indefinitely.
+    if (!state.series?.length) return state;
+    if (['tasks','projects','goals'].includes(view)) {
+      const start=date.slice(0,7)+'-01';
+      const end=new Date(start+'T00:00:00Z');
+      end.setUTCMonth(end.getUTCMonth()+1,0);
+      return recurrence.project(state,start,end.toISOString().slice(0,10));
+    }
+    const end=engine.addDays(date,41)||engine.maxDate;
+    const page=recurrence.project(state,engine.addDays(date,-41)||engine.minDate,end);
+    const today=engine.today(), horizon=engine.addDays(today,28)||engine.maxDate;
+    if(date<today && end<horizon)page.tasks.push(...recurrence.expand(state,end<today?today:engine.addDays(end,1),horizon));
+    return page;
+  }
+  function saveView(page){
+    // Theme changes deliberately leave the mounted view and its handlers intact.
+    if(page!==state && Object.hasOwn(state,'theme'))page.theme=state.theme;
+    state=recurrence.compact(page);
+    return save();
+  }
+  function saveSeries(next){
+    if(!dataTools.validate(next))return false;
+    const previous=state;
+    state=next;
+    if(save()!==false)return true;
+    state=previous;
+    return false;
+  }
   function openFocus(id){
-    const task=state.tasks.find(t=>t.id===id);
+    const task=visibleState().tasks.find(t=>t.id===id);
     if(!task)return;
     if(task.date)setDate(task.date);
     focusId=id;navigate('focus');
@@ -205,13 +236,13 @@
     }
   }
   function ctx(){
-    const availableAreas = account
-      ? [...new Set([...areas,...[...state.tasks,...state.goals,...(state.projects||[])].map(item=>item.area)])]
-      : areas;
+    const page=visibleState();
+    const availableAreas=[...new Set([...areas,...[...state.tasks,...(state.series||[]),...state.goals,...(state.projects||[])].map(item=>item.area)])];
     const planning=planningState(), percent=quickEnergy ?? engine.energyPercent(state,date);
     let preview;
-    return {state,date,engine,areas:availableAreas,esc,icons,uid,areaClass,formatDate,addDays:engine.addDays,today:engine.today,
-      setDate,setDaily,navigate,save,render,toast,modal,closeModal,replaceState,quickEnergy,planningState:planning,energyLabel,
+    return {state:page,workspace:state,date,engine,areas:availableAreas,esc,icons,uid,areaClass,formatDate,addDays:engine.addDays,today:engine.today,
+      setDate,setDaily,navigate,save:()=>saveView(page),saveSeries,render,toast,modal,closeModal,replaceState,quickEnergy,planningState:planning,energyLabel,
+      rangeNote:state.series?.length?'<p class="fs-field-note repeat-window">Recurring work is shown for '+formatDate(date,{month:'long',year:'numeric'})+'. Choose another month in Plan.</p>':'',
       get preview(){return preview ??= engine.preview(planning,date,percent);},
       justConfirmed:quickEnergy===null && lastConfirmedState===state,
       review,cancelPreview,confirmEnergy,
@@ -222,7 +253,7 @@
     const dueInfo=t.due?(t.due<engine.today()?'Overdue':t.due===engine.today()?'Due today':'Due '+formatDate(t.due,{day:'numeric',month:'short'})):'';
     return '<div class="agenda-row '+(t.done?'complete':'')+'"><button type="button" data-done="'+esc(t.id)+'" class="tick" aria-pressed="'+!!t.done+'" aria-label="'+esc((t.done?'Reopen ':'Complete ')+t.title)+'">'+(t.done?icons('check',15):'')+'</button>'+
       '<button type="button" class="agenda-task" data-task="'+esc(t.id)+'"><span><span class="task-title">'+esc(t.title)+'</span><span class="agenda-meta"><span class="area-tag '+areaClass(t.area)+'">'+esc(t.area)+'</span>'+
-      '<span class="meta-item">'+icons('clock',12)+t.duration+' min</span>'+(dueInfo&&!t.done?'<span class="meta-item due">'+icons('flag',12)+dueInfo+'</span>':'')+(t.assignee?'<span>Assigned to '+esc(t.assignee)+'</span>':'')+'</span></span><span class="row-chevron">'+icons('right',14)+'</span></button></div>';
+      '<span class="meta-item">'+icons('clock',12)+t.duration+' min</span>'+(t.occurrenceDate?'<span>Repeats</span>':'')+(dueInfo&&!t.done?'<span class="meta-item due">'+icons('flag',12)+dueInfo+'</span>':'')+(t.assignee?'<span>Assigned to '+esc(t.assignee)+'</span>':'')+'</span></span><span class="row-chevron">'+icons('right',14)+'</span></button></div>';
   }
   function checkin(){
     const rec=checkinValues();
@@ -244,8 +275,8 @@
     const preview=()=>{
       const value=values();
       const trial={...state,checkins:{...state.checkins,[date]:value}};
-      const cap=engine.capacity(trial,date);
-      $('#capacity-preview').textContent=cap.off?'This is a day off. Work capacity is zero.':'Available for commitments: '+duration(cap.minutes)+' after recovery.';
+      const cap=engine.dayStatus(trial,date);
+      $('#capacity-preview').textContent=cap.off?'No time available for scheduled work in these areas.':duration(cap.minutes)+' after recovery.'+(cap.partial?' Area days off apply.':'')+(cap.blocked.length?' '+cap.blocked.length+' outside area availability.':'');
     };
     preview();form.oninput=preview;
     form.onsubmit=e=>{
@@ -281,7 +312,7 @@
   function review(){
     const base=state, proposal=ctx().preview;
     const {moves,warnings,lighter}=proposal;
-    const tasks=new Map(state.tasks.map(t=>[t.id,t]));
+    const tasks=new Map(visibleState().tasks.map(t=>[t.id,t]));
     const rows=moves.map((m,i)=>{
       const task=tasks.get(m.id);
       const anchorNote=task.anchor?' This moves a '+anchors[task.anchor].label+' anchor.':'';
@@ -315,17 +346,18 @@
   }
   function openAnchor(id){
     const a=anchors[id];if(!a)return;
-    const linked=state.tasks.filter(t=>t.date===date&&t.anchor===id);
+    const linked=visibleState().tasks.filter(t=>t.date===date&&t.anchor===id);
     modal(a.label,'<p class="dialog-intro">'+a.help+' '+esc(briefDate(date))+'.</p>'+
       (linked.length?'<div class="agenda-list">'+linked.map(taskRow).join('')+'</div>':'<p class="empty">Choose a task for this anchor.</p>')+
       '<div class="form-actions"><button type="button" class="btn" data-action="link-anchor" data-key="'+id+'">Link existing task</button><button type="button" class="btn btn-primary" data-action="new-anchor" data-key="'+id+'">'+icons('plus',15)+'Add anchor task</button></div>');
   }
   function linkAnchor(id){
-    const choices=state.tasks.filter(t=>t.date===date&&!t.anchor);
+    const page=visibleState();
+    const choices=page.tasks.filter(t=>t.date===date&&!t.anchor);
     modal('Link a task to '+anchors[id].label,
       choices.length?'<form id="anchor-form"><label class="field"><span>Unanchored task on '+briefDate(date)+'</span><select name="task">'+choices.map(t=>'<option value="'+esc(t.id)+'">'+esc(t.title)+'</option>').join('')+'</select></label><div class="form-actions"><button type="button" data-dismiss class="btn">Cancel</button><button class="btn btn-primary">Link task</button></div></form>':
       '<p class="dialog-intro">Every scheduled task already has an anchor, or this day has no tasks yet.</p><button class="btn btn-primary" type="button" data-action="new-anchor" data-key="'+id+'">Add anchor task</button>');
-    const f=$('#anchor-form');if(f)f.onsubmit=e=>{e.preventDefault();choices.find(t=>t.id===f.elements.task.value).anchor=id;save();closeModal();render();toast('Anchor linked.');};
+    const f=$('#anchor-form');if(f)f.onsubmit=e=>{e.preventDefault();choices.find(t=>t.id===f.elements.task.value).anchor=id;saveView(page);closeModal();render();toast('Anchor linked.');};
   }
   function openDate(){
     modal('Choose a day','<form id="pick-date"><label class="field"><span>Planner date</span><input required name="date" type="date" min="0001-01-01" max="9999-12-31" value="'+date+'"></label><div class="form-actions"><button type="button" class="btn" id="goto-today">Today</button><button class="btn btn-primary">Open day</button></div></form>');
@@ -333,15 +365,16 @@
     $('#pick-date').onsubmit=e=>{e.preventDefault();setDaily(e.currentTarget.elements.date.value);};
   }
   function fresh(){
-    const examples=state.tasks.filter(t=>t.sample).length, goals=state.goals.filter(t=>t.sample).length;
+    const examples=[...state.tasks,...(state.series||[])].filter(t=>t.sample).length, goals=state.goals.filter(t=>t.sample).length;
     modal('Remove the example pages?','<p>This removes '+examples+' example tasks and '+goals+' example goals, plus any example projects. This includes your edits to those examples. Your own entries and check-ins are kept.</p><div class="form-actions"><button class="btn" type="button" data-dismiss>Cancel</button><button class="btn btn-primary" type="button" id="remove-examples">Remove examples</button></div>');
     $('#remove-examples').onclick=()=>{
       const removed=new Set(state.goals.filter(g=>g.sample).map(g=>g.id));
       state.tasks=state.tasks.filter(t=>!t.sample);state.goals=state.goals.filter(g=>!g.sample);
-      state.tasks.forEach(t=>{if(removed.has(t.goalId))t.goalId='';});
+      if(state.series)state.series=state.series.filter(t=>!t.sample);
+      [...state.tasks,...(state.series||[])].forEach(t=>{if(removed.has(t.goalId))t.goalId='';});
       const exampleProjects=new Set((state.projects||[]).filter(p=>p.sample).map(p=>p.id));
       if(state.projects)state.projects=state.projects.filter(p=>!p.sample);
-      for(const item of [...state.tasks,...state.goals])if(exampleProjects.has(item.projectId))item.projectId='';
+      for(const item of [...state.tasks,...(state.series||[]),...state.goals])if(exampleProjects.has(item.projectId))item.projectId='';
       state.sample=false;save();closeModal();render();toast('Example pages removed.');
     };
   }
@@ -410,8 +443,8 @@
     if(b.hasAttribute('data-dismiss')||b.id==='close-modal'){closeModal();return;}
     if(b.dataset.day){setDaily(b.dataset.day);return;}
     if(b.dataset.done){
-      const task=state.tasks.find(t=>t.id===b.dataset.done);if(!task)return;
-      task.done=!task.done;if(task.done&&focusId===task.id)focusId=null;save();const inDialog=$('#popup').open;
+      const page=visibleState(),task=page.tasks.find(t=>t.id===b.dataset.done);if(!task)return;
+      task.done=!task.done;if(task.done&&focusId===task.id)focusId=null;saveView(page);const inDialog=$('#popup').open;
       render();if(inDialog&&task.anchor)openAnchor(task.anchor);
       toast(task.done?'Task completed.':'Task reopened.');return;
     }
@@ -443,7 +476,7 @@
     if(action==='carryover')earlier();
     if(action==='link-anchor')linkAnchor(b.dataset.key);
     if(action==='new-anchor'){sections.taskForm(ctx());$('#fs-editor').elements.anchor.value=b.dataset.key;}
-    if(action==='capacity-help')modal('How capacity works','<p class="dialog-intro">Available minutes minus reserved recovery set your time budget. Fixed commitments and urgent deadlines reserve their time first.</p><p class="dialog-intro">An energy requirement sets the minimum percentage for a task. Mental and creative demands are checked separately. Days without a recorded energy use the planning assumption in Settings. Days off have zero work capacity.</p><p class="dialog-intro">Only unfinished tasks assigned to you count toward planned work. Review redistribution to see which tasks can fit another day.</p><div class="form-actions"><button type="button" class="btn btn-primary" data-dismiss>Done</button></div>');
+    if(action==='capacity-help')modal('How capacity works','<p class="dialog-intro">Available minutes minus reserved recovery set your time budget. Fixed commitments and urgent deadlines reserve their time first.</p><p class="dialog-intro">An energy requirement sets the minimum percentage for a task. Mental and creative demands are checked separately. Days without a recorded energy use the planning assumption in Settings. Areas share one time budget. Personal routines can continue on weekly days off unless you change their area settings. Specific dates off apply to every area.</p><p class="dialog-intro">Only unfinished tasks assigned to you count toward planned work. Review redistribution to see which tasks can fit another day.</p><div class="form-actions"><button type="button" class="btn btn-primary" data-dismiss>Done</button></div>');
   }
   document.addEventListener('click',eventClick);
   $('.skip').addEventListener('click',e=>{e.preventDefault();$('#workspace').focus();});
@@ -496,7 +529,7 @@
       $('#modal-title').replaceChildren();
       state=next;
       clearPreview();
-      if (!state.tasks.some(task=>task.id===focusId)) focusId=null;
+      if (!visibleState().tasks.some(task=>task.id===focusId)) focusId=null;
       render();
       if(interrupted)toast('Another device updated your workspace. Review a fresh energy preview.');
     });

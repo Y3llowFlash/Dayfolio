@@ -165,7 +165,14 @@ async function run() {
     await save('#fs-settings');
     assert.ok((await state()).settings.daysOff.includes(4));
     await nav('planner');
-    assert.ok(await evaluate(() => Array.from(document.querySelectorAll('.fs-off')).some(e => new Date(e.dataset.date + 'T12:00:00').getDay() === 4)));
+    // A weekday with a Personal entry remains usable for that area only.
+    assert.ok(await evaluate(key => {
+      const day=[...document.querySelectorAll('.wa-date')].find(e=>new Date(e.dataset.date+'T12:00:00').getDay()===4);
+      const model=JSON.parse(localStorage.getItem(key));
+      const personal=model.tasks.some(t=>t.date===day.dataset.date && t.area==='Personal' && !t.assignee);
+      return FolioEngine.capacity(model,day.dataset.date,'Work').minutes===0 &&
+        (personal ? day.getAttribute('aria-label').includes('Some areas off') : day.classList.contains('fs-off'));
+    },storageKey));
 
     await nav('tasks');
     await evaluate(() => {
@@ -199,9 +206,10 @@ async function run() {
       await nav(view);
       assert.ok(await evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1 && window.innerWidth <= 391), 'Horizontal overflow or missing mobile viewport on ' + view);
     }
+    await testRecurrence();
     assert.deepEqual(pageErrors, []);
     if (url.startsWith('file:')) assert.deepEqual(externalRequests, [], 'Unexpected outbound requests');
-    console.log('Passed task editing, delegation, goals, calendar, days off, persistence, check-in, move approval, anchors, sample removal and mobile layout.');
+    console.log('Passed task editing, delegation, goals, calendar, days off, persistence, check-in, move approval, anchors, sample removal, recurring tasks, area overrides and mobile layout.');
     if (url.startsWith('file:')) console.log('No external HTTP requests observed.');
   } finally {
     if (chrome.exitCode === null && !chrome.signalCode) chrome.kill('SIGTERM');
@@ -339,6 +347,92 @@ async function run() {
     assert.equal(completed.tasks.find(t=>t.id===originalId).done,false);
   }
 
+  async function testRecurrence() {
+    const date = await evaluate(key=>{
+      const model=JSON.parse(localStorage.getItem(key));
+      model.tasks=[]; model.checkins={};
+      model.settings={available:420,recovery:60,daysOff:[0,6],offDates:[]};
+      localStorage.setItem(key,JSON.stringify(model));
+      return FolioEngine.today();
+    },storageKey);
+    await reload();
+    await nav('tasks');
+    const next = await evaluate(d=>FolioEngine.addDays(d,1),date);
+    const weekday = await evaluate(d=>new Date(d+'T12:00:00').getDay(),date);
+    const fits = () => evaluate(()=>{
+      const dialog=document.querySelector('dialog[open]');
+      return document.documentElement.scrollWidth<=innerWidth+1 && (!dialog || dialog.scrollWidth<=dialog.clientWidth+1);
+    });
+    for(const [frequency,width] of [['weekly',320],['weekdays',390],['biweekly',768],['daily',1360]]){
+      await send('Emulation.setDeviceMetricsOverride',{width,height:800,deviceScaleFactor:1,mobile:width<600});
+      await act('new-task');
+      await fill('#fs-editor',{title:'Test '+frequency,frequency,date,area:'Personal',requiredEnergy:65});
+      if(frequency==='weekdays'){
+        await save('#fs-editor');
+        assert.match(await evaluate(()=>document.querySelector('#fs-editor [role=alert]').textContent),/weekday/);
+        await click('[name=weekday][value="'+weekday+'"]');
+      }
+      assert.ok(await fits(),'Repeat editor fits '+width);
+      await save('#fs-editor');
+      assert.equal((await state()).series.at(-1).repeat.frequency,frequency);
+      assert.equal((await state()).tasks.length,0);
+    }
+    await send('Emulation.setDeviceMetricsOverride',{width:320,height:680,deviceScaleFactor:1,mobile:true});
+    await click('#theme-toggle');
+    const original=await state();
+    const id='repeat:'+original.series[0].id+':'+date;
+    const edit=()=>click('[data-fs=edit-task][data-id="'+id+'"]');
+    await click('[data-fs=toggle][data-id="'+id+'"]');
+    assert.deepEqual((await state()).series[0].exceptions,{[date]:{done:true}});
+    await nav('planner');
+    await click('.wa-agenda [data-done="'+id+'"]');
+    assert.deepEqual(await state(),original);
+    await nav('tasks');
+    await edit();
+    assert.ok(await fits(),'Occurrence controls fit narrow screens');
+    await fill('#occurrence-editor',{date:next});
+    await save('#occurrence-editor');
+    const moved=await state();
+    assert.deepEqual(moved.series[0].exceptions,{[date]:{date:next}});
+    assert.equal(moved.series[0].date,date);
+    await reload();
+    await nav('planner');
+    await act('single');
+    await act('next');
+    await click('.wa-agenda [data-task="'+id+'"]');
+    await click('#occurrence-editor [data-fs=skip]');
+    assert.deepEqual((await state()).series[0].exceptions,{[date]:{date:next,skipped:true}});
+    await nav('tasks');
+    await act('restore-skip');
+    assert.deepEqual(await state(),moved);
+    await edit();
+    await click('#occurrence-editor [data-fs=series]');
+    await fill('#fs-editor',{title:'Edited series'});
+    await save('#fs-editor');
+    assert.deepEqual((await state()).series[0],{...moved.series[0],title:'Edited series'});
+    await nav('settings');
+    await evaluate(()=>{
+      const group=[...document.querySelectorAll('.area-schedule')].find(el=>el.querySelector('summary').textContent.startsWith('Personal'));
+      group.open=true;
+      group.querySelector('label input').click();
+      group.querySelector('.fs-days input[value="6"]').click();
+    });
+    assert.ok(await fits(),'Area settings fit narrow screens');
+    await save('#fs-settings');
+    assert.deepEqual((await state()).settings.areaDaysOff.Personal,[6]);
+    await nav('daily');
+    const before=await state();
+    await evaluate(()=>document.getElementById('today-energy').dispatchEvent(new KeyboardEvent('keydown',{key:'Home',bubbles:true})));
+    await click('#review-plan');
+    assert.deepEqual(await state(),before);
+    await save('#proposal-form');
+    const after=await state();
+    assert.equal(after.tasks.length,0);
+    assert.ok(after.series[1].exceptions[date].date>date);
+    assert.equal(after.series[3].exceptions,undefined,'Daily tasks cannot be stacked by redistribution');
+    assert.ok(await evaluate(key=>FolioData.validate(JSON.parse(localStorage.getItem(key))),storageKey));
+  }
+
   async function testCheckinAndMoves() {
     await nav('daily');
     // Keep the fixture local to this temporary profile and anchor it to the current day.
@@ -383,4 +477,4 @@ async function run() {
     assert.ok(after.tasks[1].date > date);
   }
 }
-run().catch(error => { console.error(error.message); process.exitCode = 1; });
+run().catch(error => { console.error(error.stack); process.exitCode = 1; });

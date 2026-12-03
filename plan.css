@@ -32,6 +32,7 @@
 .wa-mark{color:var(--accent)}.wa-task>small{margin-left:auto;white-space:nowrap}
 .wa-plan small,.wa-plan .wa-minor{color:var(--muted);font-size:12px}.wa-plan .wa-ghost{border:1px dashed var(--accent);border-radius:3px;padding:3px 5px}
 .wa-finished>span:not(.wa-mark){text-decoration:line-through}.wa-rest{font:italic 16px var(--serif);color:var(--muted)}
+.wa-plan .wa-conflict{color:var(--rust);font-weight:600}
 .wa-notehead>span:last-child,.wa-energyword small{color:var(--muted);font-size:12px}
 .wa-notes h3{font-size:34px;margin:20px 0 10px}
 .wa-energyword{color:var(--accent)}.wa-energyword>span{font:24px var(--serif)}
@@ -75,6 +76,6 @@
 @media(max-width:670px){
  .wa-week .wa-row .wa-date{display:flex;flex-direction:column;align-items:center;gap:2px}
  .wa-week .wa-date>small{order:-1}
- .wa-week .wa-load{flex-direction:column;gap:4px;margin-top:3px}
+ .wa-week .wa-date .wa-load{flex-direction:column;gap:4px;margin-top:3px;font-size:11px}
  .wa-week .wa-load i{width:20px}
 }

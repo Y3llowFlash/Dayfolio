@@ -10,6 +10,7 @@ const { tmpdir } = require('node:os');
 const { extname, join, resolve, sep } = require('node:path');
 const { setTimeout: delay } = require('node:timers/promises');
 const { test } = require('node:test');
+const recurringWorkspace = require('./cloud-series.cjs');
 
 const directory = resolve(process.argv[2] || 'dist-emulator');
 const legacyKey = 'dayfolio.workspace.v1';
@@ -257,6 +258,34 @@ test('hosted Google sign-in, device sync, switching, legacy import and deletion'
   await alice.contains('Up to date');
   await delay(450);
   assert.deepEqual(await record(),newer);
+  // A single synthetic recurrence is visible on the second device. Complete it
+  // offline in the actual task list, reconnect and check the persisted payload.
+  const today = await alice.evalPage(() => FolioEngine.today());
+  const {series} = recurringWorkspace(today);
+  const planned = {...newer.workspace, series};
+  assert.equal(await alice.evalPage(value => DayfolioOnline.save(value), planned),true);
+  await tablet.contains('Water the garden');
+  await alice.contains('Up to date');
+  assert.deepEqual((await record()).workspace,planned);
+  await tablet.setOffline(true);
+  await tablet.contains('Offline');
+  await tablet.click('[data-fs="toggle"][data-id="original-watering-task"]');
+  await tablet.contains('Offline · edits in memory only');
+  assert.deepEqual((await record()).workspace,planned);
+  await tablet.setOffline(false);
+  await tablet.contains('Up to date');
+  await until('offline occurrence reached the other device', () => alice.evalPage(
+    date => DayfolioOnline.initial().series[0].exceptions?.[date]?.done, today));
+  await delay(450);
+  const synced = await record();
+  assert.equal(synced.version,newer.version+2);
+  assert.deepEqual(synced.workspace.tasks,planned.tasks);
+  assert.equal(synced.workspace.series.length,1);
+  assert.deepEqual(synced.workspace.series[0].sourceIds,series[0].sourceIds);
+  assert.deepEqual(synced.workspace.series[0].repeat,series[0].repeat);
+  assert.deepEqual(Object.keys(synced.workspace.series[0].exceptions),[today]);
+  assert.equal(synced.workspace.series[0].exceptions[today].done,true);
+  assert.equal(synced.workspace.series[0].done,false);
   assert.equal(await alice.evalPage(key => localStorage.getItem(key), legacyKey), legacy);
   await alice.navigate(origin + '/');
   await until('interactive landing energy picker', () => alice.evalPage(() =>

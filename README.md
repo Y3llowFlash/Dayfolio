@@ -24,17 +24,35 @@ Open **Dayfolio.html** to use the standalone planner. It works offline and inclu
 
 The daily anchors are **Show up**, **Reach out**, and **Build**. Open one in Today to link an existing task for that day or create a task. Completing a linked task marks that anchor complete for the day.
 
+## Recurring tasks
+
+Choose **Repeat** in the task editor for daily, selected weekdays, weekly or every 14 days. The scheduled date starts the rule. An optional last date is inclusive. Weekly and fortnightly rules follow the starting weekday. A task deadline stays the same number of calendar days from each original occurrence.
+
+Select an occurrence to reschedule, complete or skip just that date. Open **All tasks → Recurring tasks** to manage a whole series or restore a skip. A manual move onto a second occurrence shows a warning and keeps both distinct. Redistribution avoids that collision automatically. Editing the series checks that every existing exception and source ID still has a valid original date.
+
+**Plan** can show any month. **All tasks**, **Goals** and **Projects** include occurrences in the selected month alongside all ordinary tasks. Past occurrences stay on their calendar pages without adding an unlimited backlog to Today.
+
+New workspaces keep Saturday and Sunday free for business. In **Settings → Days off by area**, choose an area and check the days it should exclude. Personal defaults to all seven days available. Specific dates off apply to every area. Eligible areas share the same available minutes after recovery.
+
 ## Scheduling
 
 The time budget is available minutes minus recovery. Dayfolio checks energy eligibility separately, protects appointments and deadlines, and balances proposed moves against work already on future days. Settings includes the default energy assumption for dates without a recorded level. The initial assumption is 70%. Further details, including the five-level migration and rest-day behavior, are in the [adaptive planning design](docs/adaptive-energy.md).
 
 ## Existing workspaces and backups
 
-Dayfolio uses the original version-one browser storage key and accepts previous JSON backups. Opening an existing workspace preserves the saved records. Project information is added when used. Older workspaces can include custom areas.
+Dayfolio uses the original version-one browser storage key and accepts previous JSON backups. Opening an existing workspace preserves the saved records. No task is converted on opening a backup. Optional `series` stores task templates, rules, original date to source ID mappings and exceptions. Generated occurrences are never saved as additional tasks. The weekly overrides in `settings.areaDaysOff` use Sunday as day zero. Older clients cannot display recurring entries, so use the updated client on each device. Project information is added when used. Older workspaces can include custom areas.
 
 In **Settings → Local backup**, choose **Download backup** to save your data as JSON. A restore previews its contents and asks for confirmation before replacing the current workspace. Use a JSON backup to move between browsers, devices, or file locations. A storage warning indicates that edits are being held in memory.
 
 The separate previous-version ZIP contains the original application, its source, and file restoration instructions. Personal records live in browser storage or your exported JSON backup.
+
+## Review-only conversion
+
+Run the following with the matching local review files. The tool checks the calendar and targets against the backup, builds a candidate in memory, and checks each source ID and all fields after expansion. It has no save or import action. Keep personal fixtures outside this repository and the Hosting build.
+
+    node tools/propose-routines.cjs /path/to/Dayfolio-review.json /path/to/Dayfolio-review.html
+
+The five routine definitions continue past the review window. Five fortnightly stage definitions cover the six proposed video cycles and stop at the last reviewed publication. The original preparation dates remain per-cycle exceptions. Exercise weekdays, weekly review day, publication dates and time splits still require review. Before any live replacement, reconcile fresh exports from both planners and obtain separate approval.
 
 ## Visual references
 

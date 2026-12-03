@@ -1,14 +1,18 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {startAccount, DayfolioOnline as online} from '../web/account.mjs';
+import '../recurrence.js';
+import '../data.js';
+import recurringWorkspace from './cloud-series.cjs';
 
 const settle = () => new Promise(resolve => setTimeout(resolve, 0));
 const workspace = label => ({version:1, label});
 const snapshot = (version, label) => ({version, workspace:workspace(label)});
-function harness() {
+function harness(validate = v => typeof v.label === 'string') {
   class Element {
     children = [];
     dataset = {};
+    click() { this.onclick?.(); }
     setAttribute() {}
     contains(node) { return node === this || this.children.some(el => el.contains(node)); }
     focus() { document.activeElement = this; }
@@ -33,7 +37,8 @@ function harness() {
     watchWorkspace(uid, next) { watchers.push(next); return () => {}; },
     async saveWorkspace(uid, version, data) { writes.push({uid, version, data}); return {version:version+1,workspace:data}; }
   };
-  startAccount({client, empty:() => workspace('empty'), validate:v => typeof v.label === 'string', legacyKey:'legacy'});
+  startAccount({client, empty:() => workspace('empty'), validate,
+    counts: v => v.tasks ? globalThis.FolioData.counts(v) : v.label, legacyKey:'legacy'});
   return {client,panel,planner,pending,watchers,writes,auth,click(label) { return panel.all().find(el => el.textContent === label).onclick(); }};
 }
 
@@ -111,6 +116,69 @@ test('offline edits stay in memory and reconnect reads the server before writing
   h.pending[1].resolve(snapshot(3,'changed elsewhere')); await settle();
   assert.ok(h.panel.all().some(el => el.textContent === 'Keep my edits'));
   assert.equal(online.initial().label,'offline');
+  h.auth(null);
+});
+
+test('offline occurrence edits reconnect as one compact revision and ignore repeated saves', async () => {
+  const h = harness(globalThis.FolioData.validate);
+  const original = recurringWorkspace();
+  h.auth({uid:'a'}); h.pending[0].resolve({version:2,workspace:original}); await settle();
+  navigator.onLine = false;
+  const mine = online.initial();
+  mine.series[0].exceptions = {'2027-01-04':{done:true}, '2027-01-11':{skipped:true}};
+  assert.equal(online.save(mine),true);
+  const next = online.initial();
+  next.series[0].exceptions['2027-01-18'] = {date:'2027-01-19'};
+  next.checkins['2027-01-18'] = {energyPercent:10};
+  assert.equal(online.savePlan(mine,next),true);
+  assert.equal(h.writes.length,0);
+  navigator.onLine = true;
+  window.dispatchEvent(new Event('online'));
+  h.pending[1].resolve({version:2,workspace:original});
+  await new Promise(resolve => setTimeout(resolve,400));
+  assert.deepEqual(h.writes,[{uid:'a',version:2,data:next}]);
+  h.watchers[1]({version:3,workspace:next});
+  assert.equal(online.save(structuredClone(next)),true);
+  await new Promise(resolve => setTimeout(resolve,400));
+  assert.equal(h.writes.length,1);
+  assert.deepEqual(online.initial(),next);
+  h.auth(null);
+});
+
+test('identical occurrence revision after a lost acknowledgement clears pending plan without replay', async () => {
+  const h = harness(globalThis.FolioData.validate);
+  const original = recurringWorkspace();
+  h.auth({uid:'a'}); h.pending[0].resolve({version:5,workspace:original}); await settle();
+  const next = online.initial();
+  next.series[0].exceptions = {'2027-01-04':{date:'2027-01-06'}};
+  h.client.saveWorkspace = async () => { throw Error('Acknowledgement lost'); };
+  assert.equal(online.savePlan(original,next),true);
+  await new Promise(resolve => setTimeout(resolve,400));
+  assert.ok(h.panel.all().some(el => el.textContent === 'Retry sync'));
+  h.click('Retry sync');
+  h.pending[1].resolve({version:6,workspace:structuredClone(next)}); await settle();
+  assert.ok(h.panel.all().some(el => el.textContent.includes('Up to date')));
+  assert.ok(!h.panel.all().some(el => el.textContent === 'Use cloud copy'));
+  assert.deepEqual(online.initial(),next);
+  h.auth(null);
+});
+
+test('account restore names the series and exports original source IDs and exceptions', async t => {
+  const h = harness(globalThis.FolioData.validate);
+  const original = recurringWorkspace();
+  delete original.series;
+  h.auth({uid:'a'}); h.pending[0].resolve({version:5,workspace:original}); await settle();
+  const imported = recurringWorkspace();
+  imported.series[0].exceptions = {'2027-01-04':{done:true}};
+  let prompt, blob;
+  globalThis.localStorage = {getItem:() => JSON.stringify(imported)};
+  globalThis.confirm = message => { prompt = message; return true; };
+  h.click('Import from this browser');
+  assert.match(prompt,/1 (?:recurring |repeating )?series/i);
+  assert.deepEqual(online.initial(),imported);
+  t.mock.method(URL,'createObjectURL',value => { blob = value; return 'blob:local-test'; });
+  h.click('Export unsaved copy');
+  assert.deepEqual(JSON.parse(await blob.text()),imported);
   h.auth(null);
 });
 

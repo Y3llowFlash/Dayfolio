@@ -51,6 +51,45 @@
       key !== 'prototype' && safeTree(value[key], depth + 1));
   }
 
+  const days = values => Array.isArray(values) && values.every(n=>integer(n,0,6)) && new Set(values).size === values.length;
+  function validSeries(series, tasks, validTask) {
+    const rules = globalThis.FolioRecurrence || (typeof require === 'function' && require('./recurrence.js'));
+    if (!rules || !Array.isArray(series)) return false;
+    const seen = new Set(tasks.map(t=>t.id));
+    function take(id) {
+      if (!named(id,256) || seen.has(id)) return false;
+      seen.add(id);
+      return true;
+    }
+    for (const s of series) {
+      if (!validTask(s) || !take(s.id) || s.id.length > 200 || s.done || !date(s.date) ||
+          !record(s.repeat) || typeof s.repeat.frequency !== 'string' || !Object.hasOwn(rules.frequencies,s.repeat.frequency)) return false;
+      const r = s.repeat;
+      if (r.until !== undefined && (!date(r.until) || r.until < s.date)) return false;
+      if (r.frequency === 'weekdays') {
+        if (!days(r.weekdays) || !r.weekdays.length) return false;
+        const first = new Date(s.date + 'T00:00:00Z').getUTCDay();
+        const delay = Math.min(...r.weekdays.map(n=>(n+7-first)%7));
+        if (Date.parse(s.date)+delay*86400000 > Date.parse(r.until || '9999-12-31')) return false;
+      } else if (r.weekdays !== undefined) return false;
+      const original = key => date(key) && rules.matches(s,key);
+      if (!optional(s.sourceIds, map => record(map) && Object.entries(map).every(([key,id])=>original(key) && take(id)))) return false;
+      if (!optional(s.exceptions, map => record(map) && Object.entries(map).every(([key,e])=>
+        original(key) && record(e) && optional(e.date,date) && optional(e.done,v=>typeof v==='boolean') &&
+        optional(e.skipped,v=>typeof v==='boolean') && !(e.skipped && e.done) &&
+        optional(e.anchor,v=>['','show','reach','build'].includes(v)) && optional(e.title,v=>named(v,240)) &&
+        optional(e.cycleId,v=>named(v,256)) && optional(e.proposedTarget,date)))) return false;
+    }
+    // Reserve generated IDs without expanding unbounded series.
+    const byId = new Map(series.map(s=>[s.id,s]));
+    for (const id of seen) {
+      const match = /^repeat:([\s\S]+):(\d{4}-\d{2}-\d{2})$/.exec(id);
+      const s = match && byId.get(match[1]);
+      if (s && date(match[2]) && rules.matches(s,match[2]) && !s.sourceIds?.[match[2]]) return false;
+    }
+    return true;
+  }
+
   function validate(data) {
     if (!record(data) || !safeTree(data) || data.version !== 1 || !sample(data) ||
         !optional(data.theme, v => v === 'dark' || v === 'sepia') ||
@@ -58,6 +97,7 @@
     const s = data.settings;
     if (!optional(s.futureEnergyPercent, percent) || !minutes(s.available) || !minutes(s.recovery) ||
         !Array.isArray(s.daysOff) || !s.daysOff.every(v => integer(v, 0, 6)) ||
+        !optional(s.areaDaysOff, map=>record(map) && Object.entries(map).every(([area,list])=>named(area,120) && days(list))) ||
         !Array.isArray(s.offDates) || !s.offDates.every(date) ||
         !Object.entries(data.checkins).every(([key, value]) => date(key) && checkin(value))) return false;
     const projects = data.projects === undefined ? [] : data.projects;
@@ -67,7 +107,7 @@
       optional(item.projectId, id => id === '' || projectAreas.get(id) === item.area);
     if (!uniqueItems(data.goals, baseItem)) return false;
     const goalIds = new Set(data.goals.map(g => g.id));
-    return uniqueItems(data.tasks, t => baseItem(t) && optionalDate(t.date) &&
+    const validTask = t => baseItem(t) && optionalDate(t.date) &&
       optional(t.requiredEnergy, percent) && optional(t.fixed, flag => typeof flag === 'boolean') &&
       (!t.fixed || date(t.date)) && optional(t.appointmentTime, time => t.fixed === true && typeof time === 'string' && /^([01]\d|2[0-3]):[0-5]\d$/.test(time)) &&
       optional(t.lighter, l => record(l) && named(l.title, 240) && integer(l.duration, 1, 1440) && percent(l.requiredEnergy)) &&
@@ -75,7 +115,10 @@
       integer(t.duration, 1, 1440) && level(t.mental) && level(t.creative) &&
       ['high', 'medium', 'low'].includes(t.priority) && typeof t.done === 'boolean' &&
       optional(t.assignee, v => text(v, 120)) && optional(t.anchor, v => ['', 'show', 'reach', 'build'].includes(v)) &&
-      optional(t.goalId, v => v === '' || goalIds.has(v)));
+      optional(t.goalId, v => v === '' || goalIds.has(v));
+    if (!uniqueItems(data.tasks,validTask) || data.projectedRecurrences !== undefined) return false;
+    if (data.series === undefined) return true;
+    return !data.tasks.some(t=>t.seriesId && t.occurrenceDate) && validSeries(data.series,data.tasks,validTask);
   }
 
   function dataPanel() {
@@ -87,7 +130,7 @@
   }
 
   function exportFile(c) {
-    const file = new Blob([JSON.stringify(c.state)], {type: 'application/json'});
+    const file = new Blob([JSON.stringify(c.workspace || c.state)], {type: 'application/json'});
     const link = document.createElement('a');
     const url = URL.createObjectURL(file);
     link.href = url;
@@ -101,7 +144,8 @@
   function counts(data) {
     const count = (n, word) => n + ' ' + word + (n === 1 ? '' : 's');
     return [count(data.tasks.length, 'task'), count(data.goals.length, 'goal'), count(data.projects?.length || 0, 'project'),
-      count(Object.keys(data.checkins).length, 'check-in')].join(', ');
+      count(Object.keys(data.checkins).length, 'check-in'),
+      ...(data.series?.length ? [data.series.length + ' recurring series'] : [])].join(', ');
   }
 
   function bind(c) {
@@ -123,7 +167,7 @@
       if (!validate(data)) return c.toast('This file is not a valid Dayfolio version 1 backup.');
       if (!input.isConnected) return;
       c.modal('Restore this backup?', `<p><strong>${c.esc(file.name)}</strong> contains ${counts(data)}.</p>
-        <p>Your current planner contains ${counts(c.state)}. Restoring will replace its tasks, goals, projects, check-ins and preferences with the contents of this file.</p>
+        <p>Your current planner contains ${counts(c.workspace || c.state)}. Restoring will replace its tasks, recurring series, goals, projects, check-ins and preferences with the contents of this file.</p>
         <div class="form-actions"><button class="btn" type="button" id="folio-restore-cancel" autofocus>Cancel</button>
         <button class="btn btn-primary" type="button" id="folio-restore-confirm">Replace planner</button></div>`);
       document.getElementById('folio-restore-cancel').onclick = () => c.closeModal();
@@ -135,5 +179,5 @@
     };
   }
 
-  globalThis.FolioData = {validate, dataPanel, bind};
+  globalThis.FolioData = {validate, counts, dataPanel, bind};
 })();

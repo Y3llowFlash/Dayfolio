@@ -10,6 +10,7 @@ import {
   getFirestore, setDoc, setLogLevel
 } from "firebase/firestore";
 import { createCloudClient } from "../cloud/index.mjs";
+import recurringWorkspace from "./cloud-series.cjs";
 
 const config = { projectId: "demo-dayfolio", apiKey: "demo-api-key", authDomain: "demo-dayfolio.firebaseapp.com" };
 const emulators = { host: "127.0.0.1", authPort: 9099, firestorePort: Number(process.env.DAYFOLIO_TEST_FIRESTORE_PORT || 8080) };
@@ -66,8 +67,14 @@ test("Google identities, atomic sync, owner-only rules, and resumable deletion",
     }, reject);
     t.after(stop);
   });
-  const next = await first.client.saveWorkspace(uid, 1, { tasks: ["synced"] });
+  const recurring = recurringWorkspace();
+  recurring.series[0].exceptions = {
+    "2027-01-04": { done: true }, "2027-01-11": { skipped: true }, "2027-01-18": { date: "2027-01-19" }
+  };
+  const next = await first.client.saveWorkspace(uid, 1, recurring);
   assert.deepEqual(await observed, next);
+  assert.deepEqual((await second.client.readWorkspace(uid)).workspace, recurring);
+  await assert.rejects(second.client.saveWorkspace(uid, 1, recurringWorkspace()), { code: "cloud/conflict" });
   await assert.rejects(deleteDoc(ref(first.db)), denied);
   await assert.rejects(first.client.saveWorkspace(uid, 2, { text: "x".repeat(900001) }), { code: "cloud/workspace-too-large" });
 

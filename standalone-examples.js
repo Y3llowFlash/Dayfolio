@@ -29,7 +29,7 @@
       const project=projects.find(p=>p.area===entry.area);
       if(project)entry.projectId=project.id;
     }
-    return {version:1,sample:true,theme:'sepia',tasks,goals,projects,checkins:{},settings:{available:240,recovery:30,daysOff:[0],offDates:[]}};
+    return {version:1,sample:true,theme:'sepia',tasks,goals,projects,checkins:{},settings:{available:240,recovery:30,daysOff:[0,6],areaDaysOff:{Personal:[]},offDates:[]}};
   }
   globalThis.DayfolioStandalone = {areas, create};
 })();

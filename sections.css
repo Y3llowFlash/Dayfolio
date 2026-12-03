@@ -66,3 +66,30 @@
 .project-task-day{margin:17px 0 3px;font:500 .84rem/1.4 var(--sans);color:var(--muted)}
 .project-appointment{color:var(--muted);font-size:.78rem}
 .project-load{display:block;margin-top:2px;color:var(--muted);font-size:.78rem;font-weight:400}
+
+.repeat-fields {margin-top:12px}
+.repeat-fields .fs-days,.area-schedule .fs-days {margin:10px 0 4px;gap:5px 14px}
+.repeat-fields .fs-field-note,.repeat-fields [role=alert]:not(:empty) {margin-top:8px;font-size:.85rem}
+.repeat-fields .fs-days label,.area-schedule label,#occurrence-editor .fs-completed {display:inline-flex;gap:6px;align-items:center;min-height:32px;font-size:.9rem}
+#occurrence-editor h3 {font:450 1.6rem/1.15 var(--serif);margin-bottom:8px;overflow-wrap:anywhere}
+#occurrence-editor .fs-field-note:not(:empty) {margin-top:6px;color:var(--rust)}
+#occurrence-editor .form-actions {margin-top:6px}
+#occurrence-editor .text-button {margin-right:auto}
+.area-schedule {border-top:1px solid var(--line);padding-top:9px;min-width:0}
+.area-schedule summary {cursor:pointer;overflow-wrap:anywhere}
+.area-schedule small {color:var(--muted);margin-left:12px}
+.area-schedule[open] summary {margin-bottom:7px}
+.area-schedule input,.repeat-fields input[type=checkbox],#occurrence-editor input[type=checkbox] {width:17px;height:17px}
+.series-list {margin-top:20px}
+.series-entry {display:flex;flex-wrap:wrap;align-items:start;gap:8px 18px;border-top:1px solid var(--line);padding:12px 0}
+.series-entry .fs-entry {flex:1 1 200px}
+.series-entry details {display:grid;gap:5px}
+.series-entry details button {display:block;padding:6px 0}
+.repeat-window {margin:8px 0}
+@media(max-width:480px){
+  .repeat-fields .form-grid {grid-template-columns:1fr}
+  #occurrence-editor .form-actions {justify-content:stretch}
+  #occurrence-editor .form-actions button {flex:1 1 auto;min-height:40px}
+  #occurrence-editor .text-button {flex-basis:100%;text-align:left}
+  .area-schedule small {display:block;margin:4px 0 0 18px}
+}

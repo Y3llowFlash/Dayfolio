@@ -4,7 +4,7 @@ import { startAccount } from './account.mjs';
 function emptyWorkspace() {
   return {
     version: 1, theme: 'sepia', tasks: [], goals: [], projects: [], checkins: {},
-    settings: {available: 240, recovery: 30, daysOff: [0], offDates: []}
+    settings: {available: 240, recovery: 30, daysOff: [0, 6], areaDaysOff: {Personal: []}, offDates: []}
   };
 }
 
@@ -24,7 +24,8 @@ async function start() {
     }
   }
   const client = createCloudClient(config, options);
-  startAccount({client, empty:emptyWorkspace, validate:globalThis.FolioData.validate, legacyKey:'dayfolio.workspace.v1'});
+  const {validate, counts} = globalThis.FolioData;
+  startAccount({client, empty:emptyWorkspace, validate, counts, legacyKey:'dayfolio.workspace.v1'});
   await import('/assets/app.js');
 }
 

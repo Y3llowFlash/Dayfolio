@@ -15,7 +15,7 @@ const assets = path.join(out, 'assets');
 await rm(out, {recursive:true, force:true});
 await mkdir(assets, {recursive:true});
 const css = ['base','sections','today','plan','focus','motion'];
-const scripts = ['engine','data','sections','projects','today','plan','focus','motion','app'];
+const scripts = ['engine','recurrence','data','sections','projects','today','plan','focus','motion','app'];
 const read = file => readFile(path.join(root, file), 'utf8');
 const copy = (file, dest) => cp(path.join(root, file), path.join(out, dest));
 for (const name of css) {

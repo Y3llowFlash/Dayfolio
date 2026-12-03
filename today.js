@@ -8,6 +8,11 @@
   const coordinates = (angle, radius) => point(angle, radius).map(n => n.toFixed(2)).join(' ');
   const arc = radius => 'M ' + coordinates(165, radius) + ' A ' + radius + ' ' + radius + ' 0 0 1 ' + coordinates(15, radius);
   const shortDay = (c, date) => c.formatDate(date, {weekday:'short', day:'numeric', month:'short'});
+  function repeatLabel(c,task) {
+    if (!task.seriesId || !task.occurrenceDate) return '';
+    return task.date === task.occurrenceDate ? '↻ Repeats' :
+      '↻ Originally ' + c.formatDate(task.occurrenceDate, {day:'numeric',month:'short',year:'numeric'});
+  }
 
   const energyLabel = n => n <= 20 ? 'Rest' : n <= 40 ? 'Low' : n <= 60 ? 'Balanced' : n <= 80 ? 'Energized' : 'Full';
   function gauge() {
@@ -32,6 +37,7 @@
     const id = c.esc(t.id), due = t.due && (t.due < c.today() ? 'Overdue · ' + shortDay(c, t.due) :
       t.due === c.today() ? 'Due today' : 'Due ' + shortDay(c, t.due));
     const meta = [t.area, t.priority.charAt(0).toUpperCase() + t.priority.slice(1) + ' priority'];
+    if (t.seriesId && t.occurrenceDate) meta.push(repeatLabel(c,t));
     if (t.assignee?.trim()) meta.push('Assigned to ' + t.assignee);
     if (t.requiredEnergy != null) meta.push(t.requiredEnergy+'% energy');
     if (t.fixed) meta.push(t.appointmentTime || 'Fixed appointment');
@@ -106,7 +112,7 @@
     const title=make('strong','');
     title.textContent=task.title;
     const detail=make('small','at-card-detail');
-    detail.textContent=[task.fixed?(task.appointmentTime||'Fixed'):'',task.duration+' min',task.done?'Completed':task.assignee].filter(Boolean).join(' · ');
+    detail.textContent=[task.fixed?(task.appointmentTime||'Fixed'):'',task.duration+' min',repeatLabel(c,task),task.done?'Completed':task.assignee].filter(Boolean).join(' · ');
     const origin=make('small','at-origin');
     card.append(area,title,detail,origin);
     return card;
@@ -141,6 +147,8 @@
       if (!col) {col=column(c,date);ui.cols.set(date,col);}
       place(ui.board,col,index);
       const list=col.lastElementChild, tasks=byDate.get(date);
+      const status=c.engine.dayStatus(c.planningState || c.state,date,tasks);
+      const blocked=new Set(status.blocked);
       const rank=t=>t.fixed?0:p.urgent.includes(t.id)?1:moves.has(t.id)?2:3;
       tasks.sort((a,b)=>rank(a)-rank(b) || (a.appointmentTime||'').localeCompare(b.appointmentTime||''));
       let incoming=0;
@@ -151,15 +159,16 @@
         if (move) incoming++;
         card.classList.toggle('at-incoming',Boolean(move));
         card.classList.toggle('at-fixed',Boolean(task.fixed));
-        text(card.lastElementChild,move ? (c.date===c.today()?'From today':'From '+shortDay(c,c.date)) : '');
+        const origin=move ? (c.date===c.today()?'From today':'From '+shortDay(c,c.date)) : '';
+        text(card.lastElementChild,blocked.has(task.id) ? 'Day off for '+task.area : origin);
         card.title=move?.reason || task.title;
         place(list,card,i);
       });
-      const off=c.engine.capacity(c.state,date).off;
       const count=tasks.length+' '+(tasks.length===1?'entry':'entries');
       const tally=date===c.date && moves.size ? ' · −'+moves.size : incoming?' · +'+incoming:'';
-      text(col.querySelector('.at-count'),(off?'Day off · ':'')+count+tally);
-      col.firstElementChild.setAttribute('aria-label','Open Plan for '+shortDay(c,date)+', '+count+tally);
+      const summary=(status.off?'Day off · ':status.partial?'Some areas off · ':'')+count+tally;
+      text(col.querySelector('.at-count'),summary);
+      col.firstElementChild.setAttribute('aria-label','Open Plan for '+shortDay(c,date)+', '+summary);
     });
     for (const [id,card] of ui.cards) {
       if (!byDate.has(moves.get(id)?.to || ui.byId.get(id).date)) {card.remove();ui.cards.delete(id);}

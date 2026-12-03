@@ -14,7 +14,7 @@ export const DayfolioOnline = {
 };
 globalThis.DayfolioOnline = DayfolioOnline;
 
-export function startAccount({ client, empty, validate, legacyKey }) {
+export function startAccount({ client, empty, validate, counts = globalThis.FolioData?.counts, legacyKey }) {
   active?.dispose();
   const panel = document.getElementById('dayfolio-account');
   const planner = document.getElementById('dayfolio-planner');
@@ -55,7 +55,15 @@ export function startAccount({ client, empty, validate, legacyKey }) {
     }
     if (data && (record.version <= version || (remote && record.version < remote.version))) return;
     const contents = checked(record.workspace ?? empty());
-    if (dirty) remote = { version: record.version, workspace: contents };
+    // Reconnection can reveal our last commit after an acknowledgement was lost.
+    // The same compact workspace is already saved, including its occurrence edits.
+    if (dirty && JSON.stringify(contents) === JSON.stringify(data)) {
+      dirty = false;
+      pendingPlan = null;
+      remote = null;
+      fault = '';
+      version = record.version;
+    } else if (dirty) remote = { version: record.version, workspace: contents };
     else {
       data = contents;
       version = record.version;
@@ -130,7 +138,9 @@ export function startAccount({ client, empty, validate, legacyKey }) {
   }
   function save(value) {
     if (!data || transitioning) return false;
-    data = checked(value);
+    const next = checked(value);
+    if (JSON.stringify(next) === JSON.stringify(data)) return true;
+    data = next;
     dirty = true;
     schedule();
     render();
@@ -165,12 +175,7 @@ export function startAccount({ client, empty, validate, legacyKey }) {
         alert('This backup exceeds the 900,000-byte cloud workspace limit.');
         return;
       }
-      const counts = [['task', imported.tasks], ['goal', imported.goals], ['project', imported.projects],
-        ['check-in', Object.keys(imported.checkins ?? {})]].map(([label, items]) => {
-          const n = items?.length ?? 0;
-          return n + ' ' + label + (n === 1 ? '' : 's');
-        }).join(', ');
-      if (confirm('Replace the workspace for ' + identity() + ' with ' + counts + '? This also replaces any unsaved edits.')) {
+      if (confirm('Replace the workspace for ' + identity() + ' with ' + counts(imported) + '? This also replaces any unsaved edits.')) {
         save(imported);
         publish();
       }

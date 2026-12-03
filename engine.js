@@ -32,25 +32,78 @@
     return Math.min(5, Math.max(1, Number(value) || 1));
   }
 
-  function capacity(state, date) {
+  function weekdaysOff(settings, area) {
+    const overrides = settings.areaDaysOff || {};
+    if (area && Object.hasOwn(overrides, area) && Array.isArray(overrides[area])) return overrides[area];
+    return area === "Personal" ? [] : settings.daysOff || [];
+  }
+
+  const recurrence = () => globalThis.FolioRecurrence || require("./recurrence.js");
+
+  function projectDay(state, date) {
+    if (state.projectedRecurrences || !state.series?.length) return state;
+    return recurrence().project(state, date, date);
+  }
+
+  function projectPlanningWindow(state, date, actualDay) {
+    if (state.projectedRecurrences || !state.series?.length) return state;
+    const from = date < actualDay ? actualDay : date;
+    const projected = recurrence().project(state, from, addDays(from, horizon) || maxDate);
+    // A review of a past day needs its entries and the next 28 candidate
+    // days only, even when the selected date is years in the past.
+    if (date < actualDay) {
+      projected.tasks.push(...recurrence().expand(state, date, date));
+    }
+    return projected;
+  }
+
+  // Area rules gate access to a single daily time budget. A specific date
+  // off always closes the entire day, including areas with no weekly days off.
+  function capacity(state, date, area) {
     const day = localDay(date);
     if (!day) throw new RangeError("Expected a calendar date.");
     const settings = state.settings || {};
     const entry = state.checkins?.[date] || {};
     const available = Math.max(0, entry.available ?? settings.available ?? 240);
     const recovery = Math.max(0, entry.recovery ?? settings.recovery ?? 30);
-    const off = (settings.daysOff || []).includes(day.getDay()) || (settings.offDates || []).includes(date);
+    const weekday = day.getDay();
+    const closed = (settings.offDates || []).includes(date);
+    let off = closed || weekdaysOff(settings, area).includes(weekday);
+    if (area === undefined && off && !closed) {
+      // The calendar shows the shared budget when an allowed area uses it.
+      const tasks = projectDay(state, date).tasks || [];
+      off = !tasks.some(t => t.date === date && !t.skipped && !t.assignee?.trim() &&
+        !weekdaysOff(settings, t.area).includes(weekday));
+    }
     const minutes = off ? 0 : Math.max(0, available - recovery);
     return { minutes, mental: level(entry.mental ?? 5), creative: level(entry.creative ?? 5), off, recovery, available };
   }
 
   function personal(task) {
-    return !task.done && !String(task.assignee || "").trim();
+    return !task.done && !task.skipped && !String(task.assignee || "").trim();
+  }
+
+  function dayStatus(state, date, tasks) {
+    const dayTasks = tasks ?? projectDay(state, date).tasks.filter(t => t.date === date);
+    const cap = capacity(state, date, "");
+    const blocked = [];
+    let allowed = false;
+    for (const task of dayTasks) {
+      if (task.skipped || task.assignee?.trim()) continue;
+      if (!capacity(state, date, task.area).off) allowed = true;
+      else if (!task.done) blocked.push(task.id);
+    }
+    const partial = (cap.off && allowed) || (!cap.off && blocked.length > 0);
+    if (allowed && cap.off) {
+      cap.off = false;
+      cap.minutes = Math.max(0, cap.available - cap.recovery);
+    }
+    return {...cap, blocked, partial};
   }
 
   function workload(state, date) {
     const load = { minutes: 0, count: 0, mental: 0, creative: 0 };
-    for (const task of state.tasks) {
+    for (const task of projectDay(state, date).tasks) {
       if (!personal(task) || task.date !== date) continue;
       load.minutes += task.duration;
       load.count++;
@@ -87,7 +140,9 @@
 
   function preview(state, date, percent = energyPercent(state, date)) {
     if (!Number.isInteger(percent) || percent < 0 || percent > 100) throw new RangeError("Invalid energy percentage.");
-    const cap = capacity(state, date), actualDay = today();
+    const actualDay = today();
+    state = projectPlanningWindow(state, date, actualDay);
+    const cap = capacity(state, date);
     const result = {date, energyPercent:percent, capacity:cap, recommended:[], fixed:[], urgent:[], eligibleUrgent:[], lighter:[], manual:[], moves:[], warnings:[]};
     const goals = new Map((state.goals || []).map(g => [g.id, g]));
     const tasks = state.tasks.filter(t => personal(t) && t.date === date).map(t => schedulingWindow(t, goals)).sort(prefers);
@@ -96,22 +151,28 @@
     for (const item of tasks) {
       const {task, due, bound} = item;
       if (due && due < actualDay) result.warnings.push(task.title + " is overdue against its " + bound + ".");
-      if (due && capacity(state, due).off) result.warnings.push(task.title + " has a " + bound + " on a day off.");
+      if (due && capacity(state, due, task.area).off) result.warnings.push(task.title + " has a " + bound + " on a day off.");
       if (!task.fixed && (!due || due > date)) { flexible.push(item); continue; }
       (task.fixed ? result.fixed : result.urgent).push(task.id);
       if (!task.fixed) used += task.duration;
       const threshold = requiredEnergy(task);
-      if (cap.off || used > cap.minutes || threshold > percent || (!task.fixed && percent === 0 && threshold === null) ||
+      if (capacity(state, date, task.area).off || used > cap.minutes || threshold > percent || (!task.fixed && percent === 0 && threshold === null) ||
           task.mental > cap.mental || task.creative > cap.creative) {
         result.warnings.push(task.title + " needs a manual decision to protect its " + (task.fixed ? "fixed appointment" : bound) + ".");
       } else if (!task.fixed && date >= actualDay) result.eligibleUrgent.push(task.id);
     }
     const future = new Map();
-    const existing = new Map();
+    function dayLoad(day) {
+      if (!future.has(day)) future.set(day, {used:0, series:new Set(), energy:energyPercent(state, day)});
+      return future.get(day);
+    }
     const acceptedLights = new Set();
     for (const task of state.tasks) {
       if (task.lighterDate === date) acceptedLights.add(task.lighterFor);
-      if (personal(task) && task.date) existing.set(task.date, (existing.get(task.date) || 0) + task.duration);
+      if (!task.date || task.skipped) continue;
+      const entry = dayLoad(task.date);
+      if (personal(task)) entry.used += task.duration;
+      if (task.seriesId) entry.series.add(task.seriesId);
     }
     function destination(item) {
       const {task, due} = item;
@@ -119,14 +180,18 @@
       for (let i = 0; i < horizon && day && (!due || day <= due);) {
         let best = null, score = Infinity;
         for (let j = 0; j < 7 && day && (!due || day <= due); j++, i++, day = addDays(day, 1)) {
-          if (!future.has(day)) future.set(day, {cap:capacity(state, day), energy:energyPercent(state, day), used:existing.get(day) || 0});
-          const next = future.get(day);
-          if (next.cap.off || next.used + task.duration > next.cap.minutes || task.mental > next.cap.mental ||
-              task.creative > next.cap.creative || requiredEnergy(task) > next.energy || (!next.energy && requiredEnergy(task) === null)) continue;
-          const ratio = (next.used + task.duration) / next.cap.minutes;
+          const next = dayLoad(day);
+          const limit = capacity(state, day, task.area);
+          if (limit.off || next.series.has(task.seriesId) || next.used + task.duration > limit.minutes || task.mental > limit.mental ||
+              task.creative > limit.creative || requiredEnergy(task) > next.energy || (!next.energy && requiredEnergy(task) === null)) continue;
+          const ratio = (next.used + task.duration) / limit.minutes;
           if (ratio < score) { best = day; score = ratio; }
         }
-        if (best) { future.get(best).used += task.duration; return best; }
+        if (best) {
+          future.get(best).used += task.duration;
+          if (task.seriesId) future.get(best).series.add(task.seriesId);
+          return best;
+        }
       }
       return null;
     }
@@ -135,7 +200,7 @@
       const requirement = requiredEnergy(task);
       let reason = "";
       if (date < actualDay) reason = "Unfinished work from an earlier day.";
-      else if (cap.off) reason = "This is a day off.";
+      else if (capacity(state, date, task.area).off) reason = "This is a day off for " + task.area + ".";
       else if (!percent && requirement === null) {
         reason = "Energy requirement unspecified on a rest day.";
         result.manual.push({id:task.id, reason});
@@ -160,7 +225,7 @@
     }
     if (!cap.off && date >= actualDay) for (const task of excluded) {
       const light = task.lighter;
-      if (!light || acceptedLights.has(task.id) || light.requiredEnergy > percent || light.duration + used > cap.minutes) continue;
+      if (!light || capacity(state, date, task.area).off || acceptedLights.has(task.id) || light.requiredEnergy > percent || light.duration + used > cap.minutes) continue;
       result.lighter.push({id:task.id,title:light.title,duration:light.duration,requiredEnergy:light.requiredEnergy});
       used += light.duration;
     }
@@ -180,7 +245,8 @@
     for (const [selection, available] of [[selectedIds,moves],[lightIds,lights]]) {
       if (new Set(selection).size !== selection.length || selection.some(id => !available.has(id))) throw Error("Invalid or stale selection.");
     }
-    const next = structuredClone(state);
+    const projected = projectDay(state, proposal.date);
+    const next = structuredClone(projected);
     const day = next.checkins[proposal.date] ||= {};
     day.energyPercent = proposal.energyPercent;
     const tasks = new Map(next.tasks.map(t => [t.id,t]));
@@ -191,11 +257,12 @@
         requiredEnergy:light.requiredEnergy, area:parent.area, projectId:parent.projectId || "", mental:1, creative:1,
         priority:parent.priority, anchor:"", goalId:"", assignee:"", due:"", done:false, lighterFor:id, lighterDate:proposal.date});
     }
-    return next;
+    return projected === state ? next : recurrence().compact(next);
   }
 
   function applyProposal(state, date, selectedMoves) {
     const valid = new Map(propose(state, date).moves.map(m => [m.id, m]));
+    const projected = projectDay(state, date);
     const applied = [], skipped = [];
     for (const choice of selectedMoves || []) {
       const m = valid.get(choice?.id);
@@ -203,14 +270,15 @@
         skipped.push(choice?.id);
         continue;
       }
-      state.tasks.find(t => t.id === m.id).date = m.to;
+      projected.tasks.find(t => t.id === m.id).date = m.to;
       valid.delete(m.id);
       applied.push(m.id);
     }
+    if (applied.length && projected !== state) Object.assign(state, recurrence().compact(projected));
     return { applied, skipped };
   }
 
-  const api = { minDate, maxDate, isDate: value => Boolean(localDay(value)), today, addDays, capacity, workload, energyPercent, requiredEnergy, preview, confirmPreview, propose, applyProposal };
+  const api = { minDate, maxDate, isDate: value => Boolean(localDay(value)), today, addDays, capacity, dayStatus, workload, energyPercent, requiredEnergy, preview, confirmPreview, propose, applyProposal };
   globalThis.FolioEngine = api;
   if (typeof module !== "undefined" && module.exports) module.exports = api;
 })();
